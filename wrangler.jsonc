@@ -1,0 +1,7 @@
+{
+  // If your project already has a wrangler config, just add the "main" and "assets" lines below to it.
+  "name": "ayushonlyyy",
+  "main": "worker.js",
+  "compatibility_date": "2025-01-01",
+  "assets": { "directory": "./", "binding": "ASSETS" }
+}
