@@ -10,6 +10,7 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname === '/api/yt') return ytStats(request, env, ctx);
+    if (url.pathname === '/api/apod') return apod(request, env, ctx);
     return env.ASSETS.fetch(request);
   },
 };
@@ -69,6 +70,25 @@ async function aboutPage(handle) {
   let subs = 0;
   if (sm) subs = Math.round(parseFloat(sm[1].replace(/,/g, '')) * ({ K: 1e3, M: 1e6, B: 1e9 }[sm[2]] || 1));
   return views ? { views, subs, hidden: !sm, videos } : null;
+}
+
+// NASA Astronomy Picture of the Day, cached 6 hours. Uses NASA_API_KEY if set, else the public DEMO_KEY.
+async function apod(request, env, ctx) {
+  const cache = caches.default;
+  const key = new Request(new URL('/api/apod', request.url).toString());
+  const hit = await cache.match(key);
+  if (hit) return hit;
+  try {
+    const r = await fetch('https://api.nasa.gov/planetary/apod?thumbs=true&api_key=' + encodeURIComponent(env.NASA_API_KEY || 'DEMO_KEY'));
+    if (!r.ok) return json({ error: 'NASA ' + r.status }, 502, 60);
+    const d = await r.json();
+    const res = json({ title: d.title, date: d.date, explanation: d.explanation, url: d.url, hdurl: d.hdurl,
+      media_type: d.media_type, thumbnail_url: d.thumbnail_url, copyright: d.copyright }, 200, SIX_HOURS);
+    ctx.waitUntil(cache.put(key, res.clone()));
+    return res;
+  } catch (e) {
+    return json({ error: 'fetch failed' }, 502, 60);
+  }
 }
 
 function json(obj, status, maxAge) {
