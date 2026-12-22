@@ -69,3 +69,8 @@ body main h2{font-weight:500!important;text-transform:none!important;letter-spac
 #sol{touch-action:pan-y;cursor:grab}
 #path{height:auto!important;min-height:0!important;position:static!important;overflow:visible!important}
 @media(orientation:landscape) and (max-height:520px){.hz{min-height:0!important}#hx{padding:56px 6vw 68px}#hx h1 b{font-size:min(12vw,24svh)}#hx p{margin-top:4px}}
+#stats{display:none!important}
+#play{text-align:center}#g3{max-width:720px;margin:24px auto}#g3 canvas{display:block;max-width:100%;touch-action:none;border:1px solid #8fa3bb33;border-radius:16px}#g3b,#play summary{min-height:44px;padding:10px 22px;border:1px solid var(--brass);border-radius:99px;background:none;color:var(--vellum);cursor:pointer}#play summary{display:inline-block}
+body #thm,body #snd{background:#05070cb3!important;color:var(--vellum)!important;border:1px solid #8fa3bb40!important;box-shadow:none!important;backdrop-filter:blur(12px);font-size:12px!important}
+#dots{scrollbar-width:none;box-shadow:0 12px 40px #000a!important;backdrop-filter:blur(14px)}#dots::-webkit-scrollbar{display:none}
+#yt a[href*="youtube"]{background:var(--brass)!important;color:#05070c!important}

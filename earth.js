@@ -2,7 +2,7 @@ const old=document.getElementById('earth-canvas'),$=i=>document.getElementById(i
 async function start(){try{
 const T=await import('https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js');
 const L=new T.TextureLoader(),P='https://cdn.jsdelivr.net/gh/mrdoob/three.js@r160/examples/textures/planets/earth_';
-const [day,night,cl]=await Promise.all(['atmos_2048.jpg','lights_2048.png','clouds_1024.png'].map(f=>L.loadAsync(P+f)));
+const [day,night,cl]=await Promise.all(['assets/planets/earth.jpg','assets/planets/earth_night.jpg',P+'clouds_1024.png'].map(f=>L.loadAsync(f)));
 const r=new T.WebGLRenderer({antialias:true,alpha:true});r.setPixelRatio(Math.min(devicePixelRatio,1.75));
 const c=r.domElement;c.id='gl';c.tabIndex=0;c.setAttribute('aria-label','3D Earth. Drag or use arrow keys to rotate.');old.after(c);old.style.display='none';
 const s=new T.Scene(),cam=new T.PerspectiveCamera(36,1,.1,50),g=new T.Group();s.add(g);
