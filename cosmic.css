@@ -1,0 +1,16 @@
+@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500&family=Manrope:wght@400;600&display=swap');
+html{--night:#05070c;--vellum:#e8e4da;--brass:#c6a267;--steel:#8fa3bb}html.dk{--night:#000;--brass:#d9685a}
+body,main section,footer{background:var(--night)!important;color:var(--vellum)!important;font-family:Manrope,system-ui,sans-serif}
+main h1,main h2,main h3{font-family:'Cormorant Garamond',Georgia,serif!important;font-weight:500!important;letter-spacing:-.015em!important;text-shadow:none!important;color:var(--vellum)!important;-webkit-text-fill-color:currentColor}
+main section{padding-block:clamp(72px,11vw,150px);border-top:1px solid #8fa3bb26}
+.hz{background:linear-gradient(90deg,var(--night) 8%,#05070c66 60%,#05070c22),linear-gradient(0deg,var(--night),transparent 45%),url(assets/gallery/astro-5.jpg) center/cover!important;color:var(--vellum)!important;min-height:100svh}
+.hz .torn{display:none}.hz #w{font-size:clamp(64px,15vw,220px)!important;text-align:left;line-height:.85}
+.tag{color:var(--brass)!important}#about .split{display:block}#about .paper{background:none!important;color:inherit!important;box-shadow:none!important;clip-path:none!important;transform:none!important;max-width:980px;margin:0 8vw 0 auto}
+#about .paper p{color:var(--steel)!important;max-width:62ch;line-height:1.8}#about h2{font-size:clamp(46px,8vw,110px)!important;line-height:.95}
+#earth .space-lab{border:0!important;background:none!important;box-shadow:none!important;max-width:1320px;margin:auto}
+#earth .earth-layout{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr)!important;align-items:center}
+#gl{display:block;max-width:100%;touch-action:pan-y;cursor:grab}#coord{display:block;text-align:center;color:var(--steel);font-variant-numeric:tabular-nums}
+#earth .earth-halo,#earth .earth-orbit-label,#earth .earth-crosshair{display:none}
+@media(max-width:800px){#earth .earth-layout{grid-template-columns:1fr!important}}
+#dots{position:fixed;z-index:50;bottom:calc(10px + env(safe-area-inset-bottom));left:50%;translate:-50%;display:flex;gap:4px;max-width:calc(100% - 24px);overflow-x:auto;background:#05070ce6;border:1px solid #8fa3bb40;border-radius:99px;padding:4px}
+#dots a{color:var(--steel);text-decoration:none;padding:8px 13px;font-size:13px;white-space:nowrap}#dots a[aria-current]{color:var(--brass)}
