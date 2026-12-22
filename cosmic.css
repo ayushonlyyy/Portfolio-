@@ -39,3 +39,12 @@ main h2{font-size:clamp(40px,8vw,112px)!important;line-height:.98!important;text
 @media(min-width:1800px){main section>*{max-width:1600px;margin-inline:auto}}
 @media(prefers-reduced-motion:reduce){#credits::before{animation:none}}
 #credits button{width:auto!important;height:auto!important;flex:none!important;white-space:nowrap}body.in-credits #thm,body.in-credits #snd{visibility:hidden}
+.mqw,#tpin{display:none!important}#hpin{height:auto!important}
+#path #trk{overflow-x:auto!important;transform:none!important}
+#cr{rotate:none!important;transform:none!important}
+#w span+span,#earth h3,#astro h2,#credits .sis .big{font-style:normal!important}#w span+span{padding-left:0!important}
+#hm{display:block!important;position:absolute!important;inset:auto 0 96px 0!important;margin:auto!important;width:auto!important;height:46svh!important;max-width:90%!important;object-fit:contain;transform:none!important;translate:none!important;opacity:1!important}
+@media(min-width:801px){#hm{left:45%!important;height:74svh!important}}
+#sol{display:block;max-width:100%;background:#03040a}
+#credits{background:#05070c!important}#credits::before{display:none}#credits .stage{gap:56px}
+#hm{bottom:140px!important}@media(max-width:800px){#hm{height:44svh!important}}
