@@ -314,7 +314,7 @@ html.dk body{background:#08090d!important}html.dk .space-lab{background:#10131a;
 @media(max-width:440px){.space-lab{padding:18px 14px;border-radius:17px}.solar-stage{height:290px}.orbit-8{--orbit:96%}.orbit-7{--orbit:82%}.orbit-6{--orbit:68%}.orbit-5{--orbit:55%}.earth-visual{min-height:290px}.earth-info{gap:12px}.earth-buttons .lab-button{flex:1}.cosmos-footnote{flex-direction:column}.hz #w{font-size:18vw!important}}
 @media(prefers-reduced-motion:reduce){.orbit,.planet,.sun-core span{animation:none!important}}
 
-</style><link rel="stylesheet" href="cosmic.css">
+</style><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500&family=Manrope:wght@400;600&display=swap"><link rel="stylesheet" href="cosmic.css">
 </head><body>
 
 
@@ -444,6 +444,9 @@ html.dk body{background:#08090d!important}html.dk .space-lab{background:#10131a;
 <section id="contact"><h2 class="gt">Get in touch</h2><div class="dv rv"><div class="scr"><small>▌ INBOX</small><b>Ayush Raj Sinha</b><a href="mailto:ayushonlyy@gmail.com">ayushonlyy@gmail.com</a></div><div class="bt"><button id="cp">Copy email</button><a href="https://www.linkedin.com/in/ayush-raj-sinha-5493b9443">LinkedIn</a><a href="https://github.com/ayushonlyy">GitHub</a><a href="https://x.com/ayushonlyy">X</a><a href="https://www.instagram.com/ayushxcinema">Instagram</a><a href="https://youtube.com/@ayushonlyy">YouTube</a><a href="https://orcid.org/0009-0002-3876-6776">ORCID</a></div></div></section>
 </main>
 <footer>© 2027 Ayush Raj Sinha</footer>
+<section id="credits" aria-label="End credits"><div class="stage"><div class="sc on" data-ms="4500"><p>Created &amp; designed by</p><b>Ayush Raj Sinha</b></div><div class="sc " data-ms="5000"><p>Built with</p><b>HTML, CSS &amp; JavaScript</b><p>Three.js, WebGL, Canvas and Cloudflare<br>Set in Cormorant Garamond and Manrope</p></div><div class="sc " data-ms="6000"><b>A little world of my own</b><p>A personal collection of creativity, curiosity, imagination and everything that inspires me.</p></div><div class="sc sis" data-ms="9000"><p>A special credit</p><blockquote class="big">“A lot of the person I am today, I owe to my sister.”</blockquote></div><div class="sc end" data-ms="0"><span class="big">The end is just another beginning.</span><p>Ayush Raj Sinha · Portfolio</p></div></div>
+<div class="ctl" hidden><button data-a="pause">Pause</button><button data-a="skip">Skip</button><button data-a="replay">Replay</button></div>
+<div class="top"><a href="#top">Back to top</a></div></section>
 
 <button id="thm" type="button" aria-label="Toggle dark black and white theme">&#9680; Dark</button><button id="snd">♪ Sound off</button><audio id="au" src="assets/background.mp3" loop preload="none"></audio>
 <div id="lb"><img alt=""></div>
@@ -680,4 +683,5 @@ if(document.fonts&&document.fonts.ready)document.fonts.ready.then(function(){fr=
 (function tick(){var el=performance.now()-t0,tg=Math.min(got/PL.length,el/1700)*100;if(!fr)tg=Math.min(tg,96);v+=(tg-v)*.14;if(tg>=100&&v>99.4)v=100;L.style.setProperty('--p',v.toFixed(1));lp.textContent='✦ '+Math.round(v)+'%';if(v<100&&!done)requestAnimationFrame(tick);else setTimeout(fin,400)})();setTimeout(fin,7000);
 })();
 </script><nav id="dots" aria-label="Sections"><a href="#top">Home</a><a href="#about">About</a><a href="#earth">Earth</a><a href="#cosmos">Planets</a><a href="#astro">Sky</a><a href="#iss">ISS</a><a href="#work">Work</a><a href="#books">Books</a><a href="#music">Music</a><a href="#contact">Contact</a></nav><script>{const o=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting)for(const a of document.querySelectorAll('#dots a'))a.toggleAttribute('aria-current',a.hash=='#'+e.target.id)}),{rootMargin:'-45% 0px -50%'});document.querySelectorAll('#top,main section[id]').forEach(s=>o.observe(s))}</script><script type="module" src="earth.js"></script>
+<script type="module" src="credits.js"></script>
 </body></html>

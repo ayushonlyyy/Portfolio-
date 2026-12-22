@@ -1,4 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500&family=Manrope:wght@400;600&display=swap');
 html{--night:#05070c;--vellum:#e8e4da;--brass:#c6a267;--steel:#8fa3bb}html.dk{--night:#000;--brass:#d9685a}
 body,main section,footer{background:var(--night)!important;color:var(--vellum)!important;font-family:Manrope,system-ui,sans-serif}
 main h1,main h2,main h3{font-family:'Cormorant Garamond',Georgia,serif!important;font-weight:500!important;letter-spacing:-.015em!important;text-shadow:none!important;color:var(--vellum)!important;-webkit-text-fill-color:currentColor}
@@ -14,3 +13,29 @@ main section{padding-block:clamp(72px,11vw,150px);border-top:1px solid #8fa3bb26
 @media(max-width:800px){#earth .earth-layout{grid-template-columns:1fr!important}}
 #dots{position:fixed;z-index:50;bottom:calc(10px + env(safe-area-inset-bottom));left:50%;translate:-50%;display:flex;gap:4px;max-width:calc(100% - 24px);overflow-x:auto;background:#05070ce6;border:1px solid #8fa3bb40;border-radius:99px;padding:4px}
 #dots a{color:var(--steel);text-decoration:none;padding:8px 13px;font-size:13px;white-space:nowrap}#dots a[aria-current]{color:var(--brass)}
+#dots{top:auto!important;right:auto!important;height:auto!important;width:max-content;margin:0!important;box-sizing:border-box;align-items:center}#dots a{flex:none;line-height:1.2}
+#wl{margin-bottom:72px!important}
+#credits{position:relative;overflow:hidden;min-height:100svh;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:64px 24px calc(96px + env(safe-area-inset-bottom));margin:0;background:radial-gradient(ellipse at 50% 115%,#1b2a44,#05070c 65%);color:#e8e4da;font-family:Manrope,system-ui,sans-serif}
+#credits::before{content:"";position:absolute;inset:-50%;background:radial-gradient(1px 1px at 20% 30%,#fff9,#0000),radial-gradient(1px 1px at 70% 60%,#fff6,#0000),radial-gradient(1.5px 1.5px at 45% 80%,#c6a267,#0000);background-size:230px 230px,170px 170px,310px 310px;animation:drift 140s linear infinite;pointer-events:none}
+@keyframes drift{to{transform:translate(230px,-310px)}}
+#credits .stage{position:relative;display:grid;gap:96px;width:min(100%,1100px);place-items:center}
+#credits.play .stage{gap:0}#credits.play .sc{grid-area:1/1;opacity:0;transform:translateY(18px);transition:opacity 1.4s,transform 2s}#credits.play .sc.on{opacity:1;transform:none}
+#credits p{margin:0;color:#8fa3bb;line-height:1.8;max-width:46ch;margin-inline:auto}
+#credits b,#credits .big{display:block;font:400 clamp(34px,7vw,88px)/1.08 'Cormorant Garamond',Georgia,serif;color:#e8e4da;margin-top:20px;text-wrap:balance}
+#credits .sis p{color:#c6a267;letter-spacing:.12em}#credits .sis .big{font-style:italic;font-size:clamp(40px,8.5vw,112px);max-width:12.5em;margin:36px auto 0}
+#credits .sis::after{content:"";display:block;width:1px;height:64px;margin:36px auto 0;background:linear-gradient(#c6a267,#0000)}
+#credits .end .big{text-transform:uppercase;letter-spacing:.06em;font-size:clamp(32px,7vw,92px)}
+#credits .ctl,#credits .top{position:relative;display:flex;gap:8px;justify-content:center;margin-top:48px}#credits .ctl[hidden],#credits [hidden]{display:none}
+#credits button,#credits .top a{min-height:44px;padding:0 20px;display:inline-flex;align-items:center;border:1px solid #8fa3bb66;border-radius:99px;background:none;color:#e8e4da;font:inherit;text-decoration:none;cursor:pointer}
+:focus-visible{outline:2px solid var(--brass)!important;outline-offset:3px}
+#w span{font-family:'Cormorant Garamond',Georgia,serif!important;font-weight:500!important;letter-spacing:-.03em!important}#w span+span{font-style:italic;padding-left:.45em}
+main h2{font-size:clamp(40px,8vw,112px)!important;line-height:.98!important;text-wrap:balance;overflow-wrap:anywhere}
+#earth h3{font-size:clamp(46px,9vw,136px)!important;line-height:.92!important;font-style:italic}
+#astro h2{font-style:italic;text-align:right;max-width:9em;margin-left:auto}
+#work h2{text-transform:uppercase;letter-spacing:.02em!important;font-size:clamp(34px,7vw,100px)!important;max-width:11em}
+#contact h2{text-align:center;font-size:clamp(56px,14vw,210px)!important}
+#dots a{min-height:44px;box-sizing:border-box;display:inline-flex;align-items:center}
+@media(min-width:801px) and (max-width:1100px){#earth .earth-layout{grid-template-columns:1fr!important;max-width:760px;margin:auto}}
+@media(min-width:1800px){main section>*{max-width:1600px;margin-inline:auto}}
+@media(prefers-reduced-motion:reduce){#credits::before{animation:none}}
+#credits button{width:auto!important;height:auto!important;flex:none!important;white-space:nowrap}body.in-credits #thm,body.in-credits #snd{visibility:hidden}
