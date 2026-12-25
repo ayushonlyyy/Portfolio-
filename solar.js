@@ -1,13 +1,24 @@
 // 3D solar system styled after the reference footage. Drag to rotate, tap a planet to zoom.
 const st = document.getElementById('solar-stage'), $ = id => document.getElementById(id);
 
+const report = message => {
+  let box = $('solar-error');
+  if (!box) {
+    box = document.createElement('p'); box.id = 'solar-error';
+    box.style.cssText = 'color:#ff9a86;font-size:12px;text-align:center;word-break:break-all';
+    st.after(box);
+  }
+  if (!box.textContent.includes(message)) box.textContent += message + ' ';
+};
+
 async function start() { try {
   const T = await import('https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js');
   const r = new T.WebGLRenderer({ antialias: true });
   r.setPixelRatio(Math.min(devicePixelRatio, 2));
   r.setClearColor(0x07080b);
   const s = new T.Scene(), cam = new T.PerspectiveCamera(40, 1, .1, 900), L = new T.TextureLoader();
-  const load = f => { const t = L.load('assets/space/' + f); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; return t; };
+  T.DefaultLoadingManager.onError = url => report('File not found: ' + url);
+  const load = f => { const t = L.load('assets/space/' + f); t.colorSpace = T.SRGBColorSpace; t.anisotropy = r.capabilities.getMaxAnisotropy(); return t; };
   s.add(new T.AmbientLight(0x8899bb, .45), new T.PointLight(0xfff2df, 2.8, 0, 0));
   const sky = load('sky.jpg'); sky.mapping = T.EquirectangularReflectionMapping; s.background = sky;
 
@@ -146,10 +157,100 @@ async function start() { try {
     comet.material.rotation = Math.atan2(headOnScreen.y - sunOnScreen.y, (headOnScreen.x - sunOnScreen.x) * cam.aspect) + .21;
   };
 
+  // ---- extra realism ----
+  const clock = { value: 0 };
+  const shader = (uniforms, fragment, extra) => new T.ShaderMaterial({ uniforms, fragmentShader:
+    'varying vec2 vUv; varying vec3 vN, vW;' + fragment, vertexShader:
+    'varying vec2 vUv; varying vec3 vN, vW; void main(){ vUv = uv; vN = normalize(mat3(modelMatrix) * normal);' +
+    'vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }', ...extra });
+
+  // boiling Sun surface with brighter centre and orange rim
+  sun.material = shader({ map: { value: load('sun.jpg') }, time: clock },
+    'uniform sampler2D map; uniform float time; void main(){' +
+    'vec2 w = vec2(sin(vUv.y * 38.0 + time * 0.9), cos(vUv.x * 46.0 + time * 0.7)) * 0.004;' +
+    'vec3 a = texture2D(map, vUv + w).rgb, b = texture2D(map, vUv * 2.0 - w * 2.0 + vec2(time * 0.004, 0.0)).rgb;' +
+    'float face = max(dot(normalize(vN), normalize(cameraPosition - vW)), 0.0);' +
+    'vec3 c = mix(a, a * b * 2.2, 0.45) * (0.75 + 0.6 * face) + vec3(0.5, 0.12, 0.0) * pow(1.0 - face, 2.0);' +
+    'gl_FragColor = vec4(c, 1.0);\n#include <colorspace_fragment>\n}');
+
+  // flame loops on the Sun's edge
+  const flares = Array.from({ length: 9 }, (_, i) => {
+    const g = new T.Group(), arc = new T.Mesh(new T.TorusGeometry(.5 + (i % 3) * .22, .035, 8, 40, Math.PI),
+      new T.MeshBasicMaterial({ color: 0xff7a1a, transparent: true, depthWrite: false, blending: T.AdditiveBlending }));
+    arc.position.y = 4.3; g.add(arc);
+    g.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), new T.Vector3().randomDirection());
+    sun.add(g); return arc;
+  });
+
+  // soft bloom around the Sun and the comet's head
+  const bloom = (size, color) => {
+    const b = new T.Sprite(new T.SpriteMaterial({ map: radial([[0, color + '55'], [.35, color + '22'], [1, color + '00']]),
+      blending: T.AdditiveBlending, depthWrite: false }));
+    b.scale.setScalar(size); s.add(b); return b;
+  };
+  const sunBloom = bloom(24, '#ffb347'), cometBloom = bloom(3.5, '#9fd0ff');
+
+  // Earth: night-side city lights, drifting clouds, blue atmosphere, and the Moon
+  const earth = P.Earth, er = earth.rad;
+  const lights = L.load('assets/planets/earth_night.jpg'); lights.colorSpace = T.SRGBColorSpace;
+  earth.globe.add(ball(er * 1.003, shader({ map: { value: lights } },
+    'uniform sampler2D map; void main(){ float night = smoothstep(-0.05, 0.3, dot(normalize(vN), normalize(vW)));' +
+    'gl_FragColor = vec4(texture2D(map, vUv).rgb * night * 1.4, 1.0);\n#include <colorspace_fragment>\n}',
+    { transparent: true, depthWrite: false, blending: T.AdditiveBlending })));
+  const cloudMap = L.load('https://cdn.jsdelivr.net/gh/mrdoob/three.js@r160/examples/textures/planets/earth_clouds_1024.png');
+  cloudMap.colorSpace = T.SRGBColorSpace;
+  const clouds = ball(er * 1.018, new T.MeshStandardMaterial({ map: cloudMap, transparent: true, opacity: .7, depthWrite: false }));
+  earth.globe.add(clouds);
+  earth.m.add(ball(er * 1.09, shader({},
+    'void main(){ vec3 n = normalize(vN);' +
+    'float edge = pow(clamp(-dot(n, normalize(cameraPosition - vW)) * 2.4, 0.0, 1.0), 2.0);' +
+    'float day = smoothstep(-0.25, 0.4, -dot(n, normalize(vW)));' +
+    'gl_FragColor = vec4(0.25, 0.55, 1.0, edge * (0.12 + 0.6 * day)); }',
+    { side: T.BackSide, transparent: true, depthWrite: false, blending: T.AdditiveBlending })));
+  const moon = ball(er * .27, new T.MeshStandardMaterial({ map: load('moon.jpg'), roughness: 1 }));
+  s.add(moon);
+
+  // Saturn: ring shadow on the planet and planet shadow on the ring
+  const saturn = P.Saturn, R = saturn.rad, centre = { value: new T.Vector3() }, axis = { value: new T.Vector3() };
+  const shadowed = (material, key, test) => {
+    material.onBeforeCompile = sh => {
+      sh.uniforms.centre = centre; sh.uniforms.axis = axis;
+      sh.vertexShader = 'varying vec3 vSat;\n' + sh.vertexShader.replace('#include <project_vertex>',
+        '#include <project_vertex>\nvSat = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      sh.fragmentShader = 'varying vec3 vSat; uniform vec3 centre, axis;\n' +
+        sh.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\n' + test);
+    };
+    material.customProgramCacheKey = () => key;
+  };
+  const num = v => v.toFixed(3);
+  shadowed(saturn.globe.material, 'saturn-globe',
+    '{ vec3 toSun = normalize(-vSat); float down = dot(toSun, axis); if (abs(down) > 0.001) {' +
+    'float t = dot(centre - vSat, axis) / down; float d = length(vSat + toSun * t - centre);' +
+    'if (t > 0.0 && d > ' + num(R * 1.3) + ' && d < ' + num(R * 2.3) + ') gl_FragColor.rgb *= 0.4; } }');
+  shadowed(saturn.m.children[1].material, 'saturn-ring',
+    '{ vec3 toSun = normalize(-vSat), q = vSat - centre; float b = dot(q, toSun);' +
+    'if (b < 0.0 && b * b - dot(q, q) + ' + num(R * R) + ' > 0.0) gl_FragColor.rgb *= 0.22; }');
+
+  const animateExtras = step => {
+    clock.value += step;
+    const t = clock.value;
+    flares.forEach((f, i) => {
+      const k = .5 + .5 * Math.sin(t * (.6 + i * .07) + i * 2);
+      f.scale.set(1, .6 + .7 * k, 1); f.material.opacity = .15 + .55 * k;
+    });
+    sunBloom.scale.setScalar(24 + Math.sin(t * 1.3));
+    cometBloom.position.copy(comet.position);
+    clouds.rotation.y += step * .08;
+    moon.position.set(Math.cos(t * .9) * er * 2.5, Math.sin(t * .9) * er * .2, -Math.sin(t * .9) * er * 2.5).add(earth.m.position);
+    moon.rotation.y = t * .9 + Math.PI; // same face towards Earth
+    centre.value.copy(saturn.m.position);
+    axis.value.set(0, 1, 0).applyQuaternion(saturn.m.quaternion);
+  };
+
   // canvas and controls
   const c = r.domElement; c.id = 'sol'; st.after(c); st.style.display = 'none';
   c.style.cssText = 'display:block;margin:20px auto 8px;border-radius:16px;touch-action:pan-y;cursor:grab';
-  const hint = document.createElement('small'); hint.textContent = 'DRAG TO ROTATE · TAP A PLANET TO ZOOM';
+  const hint = document.createElement('small'); hint.textContent = 'DRAG TO ROTATE · PINCH TO ZOOM · TAP A PLANET';
   hint.style.cssText = 'display:block;text-align:center;opacity:.55;margin-bottom:8px';
   const all = document.createElement('button'); all.type = 'button'; all.className = 'lab-button';
   all.textContent = 'View whole system'; c.after(hint, all);
@@ -167,36 +268,61 @@ async function start() { try {
     Uranus: ['51,118', '2,871', '17.2 hours', '84 years', 29], Neptune: ['49,528', '4,495', '16.1 hours', '165 years', 16] };
   let timer = 0;
   const show = name => {
-    focus = P[name]; yaw = 0; window.choosePlanet(name);
+    focus = P[name]; yaw = 0; zoom = 1; window.choosePlanet(name);
     const [size, dist, spin, orbit, moons] = INFO[name];
     card.hidden = false;
     card.innerHTML = `<b style="font-size:18px">${name}${name === 'Pluto' ? ' · dwarf planet' : ''}</b><br>Diameter: ${size} km<br>From the Sun: ${dist} million km<br>` +
       `One spin: ${spin}<br>One orbit: ${orbit}<br>Known moons: ${moons}`;
   };
   const stop = () => { clearInterval(timer); timer = 0; tour.textContent = '▶ Guided tour'; };
-  const home_ = () => { stop(); focus = null; yaw = 0; pitch = .33; card.hidden = true; };
+  const home_ = () => { stop(); focus = null; yaw = 0; zoom = 1; pitch = .33; card.hidden = true; };
   tour.onclick = () => {
     if (timer) return stop();
     const names = Object.keys(P); let i = 0;
     tour.textContent = '■ Stop tour'; pitch = .33; show(names[0]);
     timer = setInterval(() => { if (++i < names.length) show(names[i]); else home_(); }, 6000);
   };
-  let focus = null, yaw = 0, pitch = .33, down = null, seen = true;
+  let focus = null, yaw = 0, pitch = .33, down = null, zoom = 1;
   let run = !matchMedia('(prefers-reduced-motion:reduce)').matches && !st.classList.contains('paused');
   if (!run) { st.classList.add('paused'); $('orbit-toggle').textContent = '▶ Resume orbits'; }
   all.onclick = home_;
   document.querySelectorAll('[data-pick]').forEach(b => b.addEventListener('click', () => { stop(); show(b.dataset.pick); }));
   // the page's own handler runs first and toggles the .paused class
   $('orbit-toggle').addEventListener('click', () => { run = !st.classList.contains('paused'); });
-  c.onpointerdown = e => { down = { x: e.clientX, y: e.clientY, moved: 0 }; c.setPointerCapture(e.pointerId); };
+  // one finger rotates, two fingers zoom, a short tap picks a planet
+  const fingers = new Map();
+  let gap = 0;
+  const clampZoom = z => Math.min(2, Math.max(.4, z));
+  const spread = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+  c.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+  c.addEventListener('wheel', e => { if (e.ctrlKey) { e.preventDefault(); zoom = clampZoom(zoom * Math.exp(e.deltaY * .01)); } }, { passive: false });
+  c.onpointerdown = e => {
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); c.setPointerCapture(e.pointerId);
+    if (fingers.size === 1) down = { x: e.clientX, y: e.clientY, moved: 0 };
+    else if (fingers.size === 2) { gap = spread(); if (down) down.moved = 99; }
+  };
   c.onpointermove = e => {
+    if (!fingers.has(e.pointerId)) return;
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (fingers.size > 1) {
+      const now = spread();
+      if (gap > 0 && now > 0) zoom = clampZoom(zoom * gap / now);
+      gap = now; return;
+    }
     if (!down) return;
     const dx = e.clientX - down.x, dy = e.clientY - down.y;
     down.moved += Math.abs(dx) + Math.abs(dy); down.x = e.clientX; down.y = e.clientY;
     yaw -= dx * .007; pitch = Math.min(1.35, Math.max(.08, pitch + dy * .005));
   };
-  c.onpointercancel = () => { down = null; };
+  const lift = e => {
+    fingers.delete(e.pointerId);
+    // keep rotating smoothly with the finger that stays down
+    if (fingers.size === 1) { const [f] = fingers.values(); down = { x: f.x, y: f.y, moved: 99 }; }
+  };
+  c.onpointercancel = e => { lift(e); if (!fingers.size) down = null; };
   c.onpointerup = e => {
+    lift(e);
+    if (fingers.size) return;
     if (down && down.moved < 8) {
       // nearest planet on screen, so small planets are easy to tap
       const b = c.getBoundingClientRect(); let best = 28, hit = null;
@@ -215,12 +341,13 @@ async function start() { try {
     if (w > 0) { r.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); }
   };
   new ResizeObserver(fit).observe(c.parentElement); fit();
-  new IntersectionObserver(e => { seen = e[0].isIntersecting; }).observe(c);
   const home = new T.Vector3(18, 0, 0), look = home.clone(), want = new T.Vector3();
   let last = 0, first = true;
   r.setAnimationLoop(now => {
     const dt = Math.min((now - last) / 1000, .05); last = now;
-    if (!seen) return;
+    const box = c.getBoundingClientRect();
+    if (box.bottom < 0 || box.top > innerHeight) return; // off screen
+    try {
     const v = run ? +$('orbit-speed').value || 1 : 0;
     for (const p of Object.values(P)) {
       p.a -= p.v * v * dt * .8;
@@ -232,15 +359,17 @@ async function start() { try {
     disk.rotation.z += dt * v * .006; haze.rotation.z += dt * v * .011;
     grains.forEach(g => { g.rotation.y += dt * v * g.userData.speed; });
     moveComet(dt * v * .12);
+    animateExtras(dt * v);
     const target = focus ? focus.m.position : home;
-    const dist = focus ? focus.rad * (focus === P.Saturn ? 9 : 7) : 44;
+    const dist = (focus ? focus.rad * (focus === P.Saturn ? 9 : focus === P.Earth ? 9 : 7) : 44) * zoom;
     const base = focus ? focus.a * -1 - .9 : 0, az = base + yaw;
     want.set(target.x + Math.sin(az) * Math.cos(pitch) * dist, target.y + Math.sin(pitch) * dist,
       target.z + Math.cos(az) * Math.cos(pitch) * dist);
     const k = first ? 1 : .08; first = false;
     cam.position.lerp(want, k); look.lerp(target, k); cam.lookAt(look); aimComet(); r.render(s, cam);
+    } catch (e) { report('Frame error: ' + e.message); }
   });
-} catch (e) { console.warn('3D solar system unavailable', e); } }
+} catch (e) { console.warn('3D solar system unavailable', e); report('3D failed: ' + e.message); } }
 
 if (st) new IntersectionObserver((e, o) => { if (e[0].isIntersecting) { o.disconnect(); start(); } },
   { rootMargin: '600px' }).observe(st);
