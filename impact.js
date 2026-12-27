@@ -2,9 +2,10 @@
 const HIT = 9.5, BREAK = 11.8, OFFER = 16.8, AUTO = 5, REBUILD = 2.6; // seconds
 
 // drone path: [time, focus (0 comet → 1 Earth), angle round the planet, height angle, distance]
-const FLIGHT = [[0, .04, 25, 8, 1.8], [3, .08, 105, 22, 2.6], [5.8, .45, 82, 34, 7], [8, .9, 50, 16, 4],
-  [HIT, 1, 40, 14, 2.7], [BREAK, 1, 62, 22, 2.5], [14, 1, 105, 28, 4.6], [17.5, 1, 165, 38, 5],
-  [21, 1, 238, 20, 4.6], [25, 1, 300, 14, 3.4]];
+// time, focus (0 comet → 1 Earth), angle round, height angle, distance, bank
+const FLIGHT = [[0, 0, 140, -12, 2.5, -10, 36], [2.2, .02, 82, 8, 2.1, 7, 34], [4.4, .04, 34, 16, 2.5, 13, 50], [6.4, .55, 62, 46, 7, 0, 40],
+  [8.2, .92, 22, -22, 2.7, -15, 52], [HIT, 1, 46, 8, 2.2, 0, 34], [BREAK, 1, 80, 30, 2.3, 11, 40], [13.6, 1, 128, 6, 3.2, -10, 50],
+  [15.6, 1, 178, -26, 4.2, 13, 46], [18.2, 1, 242, 46, 5.4, -7, 38], [21.5, 1, 300, 14, 3.4, 0, 40], [25, 1, 340, 12, 3.2, 0, 40]];
 
 // jagged crack lines: the same wobble is used to cut the pieces (JS) and to draw the glowing cracks (GLSL)
 const wobble = v => {
@@ -18,7 +19,7 @@ const NOISE = `float h(vec3 x){return fract(sin(dot(x,vec3(12.9898,78.233,37.719
                mix(mix(h(i+vec3(0,0,1)),h(i+vec3(1,0,1)),f.x),mix(h(i+vec3(0,1,1)),h(i+vec3(1)),f.x),f.y),f.z);}
   float fbm(vec3 x){return n3(x)*.55+n3(x*2.3)*.3+n3(x*5.1)*.15;}`;
 
-export function createImpact(T, { scene, cam, earth, glowMap, rockMap, wrap, onStart, onEnd }) {
+export function createImpact(T, { scene, cam, earth, glowMap, rockMap, manager, url, wrap, onStart, onEnd }) {
   const V = () => new T.Vector3(), R = earth.rad;
   const clamp = x => Math.min(1, Math.max(0, x)), ease = x => { x = clamp(x); return x * x * (3 - 2 * x); };
   const rand = () => V().set(Math.random() - .5, Math.random() - .5, Math.random() - .5);
@@ -46,22 +47,32 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, wrap, onS
   const head = new T.Mesh(rock, new T.MeshStandardMaterial({ map: rockMap, color: 0x6f6761, flatShading: true, emissive: 0xff5a18, emissiveIntensity: .15, roughness: 1 }));
   head.visible = false; scene.add(head);
   const coma = sprite(0x9fd4ff), tail = points(1400, .13), debris = points(2600, .045);
-  const flash = sprite(0xffffff), core = sprite(0xff6a18), fire = [0xfff0c0, 0xffa030, 0xff4a10].map(sprite);
+  const flash = sprite(0xffffff), core = sprite(0xff6a18), fire = [0xfff0c0, 0xffa030, 0xff4a10].map(sprite), nova = sprite(0xffa050);
   const wave = new T.Mesh(new T.RingGeometry(.965, 1, 128), new T.MeshBasicMaterial({ color: 0xffb070, side: T.DoubleSide, ...additive }));
   wave.visible = false; scene.add(wave);
 
   // the inside of the planet: dark broken rock with glowing veins that slowly cool
-  const heat = { value: 1 };
-  const molten = new T.ShaderMaterial({ side: T.DoubleSide, uniforms: { heat, scale: { value: 1 / R } },
-    vertexShader: 'uniform float scale;varying vec3 o,w;void main(){o=(position+vec3(modelMatrix[3].xyz)*.0)*scale;vec4 p=modelMatrix*vec4(position,1.);w=p.xyz;gl_Position=projectionMatrix*viewMatrix*p;}',
-    fragmentShader: `uniform float heat;varying vec3 o,w;${NOISE}
-      void main(){vec3 nn=normalize(cross(dFdx(w),dFdy(w)));
-        float light=.25+.75*max(dot(nn,normalize(-w)),0.),grain=fbm(o*9.),vein=1.-abs(fbm(o*5.)*2.-1.);
-        vec3 rock=mix(vec3(.035,.026,.022),vec3(.2,.14,.1),grain)*light*(.7+.6*n3(o*31.));
-        float glow=pow(vein,7.)*(.35+heat)+smoothstep(.75,.45,length(o))*heat;
-        vec3 fire=mix(vec3(.9,.12,.01),vec3(1.,.72,.25),clamp(glow-.5,0.,1.));
-        gl_FragColor=vec4(rock+fire*clamp(glow,0.,1.4),1.);}` });
-  const lava = new T.Mesh(new T.IcosahedronGeometry(R * .42, 5), molten); lava.visible = false; scene.add(lava);
+  const heat = { value: 1 }, flow = { value: 0 }, burn = { value: 0 }, skin = { value: null }, hasSkin = { value: 0 };
+  const molten = new T.ShaderMaterial({ side: T.DoubleSide, uniforms: { heat, flow, skin, hasSkin, scale: { value: 1 / R } },
+    vertexShader: `attribute vec3 home;uniform float scale;varying vec3 o,w;
+      void main(){o=(home+position)*scale;vec4 p=modelMatrix*vec4(position,1.);w=p.xyz;gl_Position=projectionMatrix*viewMatrix*p;}`,
+    fragmentShader: `uniform float heat,flow,hasSkin;uniform sampler2D skin;varying vec3 o,w;${NOISE}
+      void main(){vec3 nn=normalize(cross(dFdx(w),dFdy(w)));float r=length(o),light=.3+.7*abs(dot(nn,normalize(cameraPosition-w)));
+        vec3 q=o*5.+vec3(0.,flow*.35,0.);float swirl=fbm(q+fbm(q*1.7+flow*.2)*2.2),vein=pow(1.-abs(swirl*2.-1.),6.);
+        float grain=fbm(o*13.),band=r+(fbm(o*7.)-.5)*.12;
+        // thin crust, dark mantle, blazing core
+        vec3 rock=mix(vec3(.02,.014,.012),vec3(.22,.12,.07),grain)*light*(.6+.9*n3(o*34.));
+        float deep=smoothstep(.92,.5,band);
+        vec3 fire=mix(vec3(.55,.03,0.),vec3(1.,.42,.02),deep);fire=mix(fire,vec3(1.,.93,.6),smoothstep(.62,.42,band));
+        float glow=(vein*(.55+deep)+deep*deep*.75)*(.25+heat);
+        if(hasSkin>.5){vec3 wt=abs(nn)/(abs(nn.x)+abs(nn.y)+abs(nn.z));vec3 u=o*1.6;
+          vec3 tex=texture2D(skin,u.yz).rgb*wt.x+texture2D(skin,u.zx).rgb*wt.y+texture2D(skin,u.xy).rgb*wt.z;
+          gl_FragColor=vec4(tex*(light*.5+heat*(.5+deep))+fire*glow*.45,1.);return;}
+        float seam=smoothstep(.035,.0,abs(band-.93));
+        gl_FragColor=vec4(rock*(1.-clamp(glow,0.,1.))+fire*clamp(glow*1.25,0.,1.5)+vec3(1.,.5,.1)*seam*heat,1.);}` });
+  const core3 = new T.IcosahedronGeometry(R * .42, 5);
+  core3.setAttribute('home', new T.BufferAttribute(new Float32Array(core3.attributes.position.count * 3), 3));
+  const lava = new T.Mesh(core3, molten); lava.visible = false; scene.add(lava);
 
   // thin blue atmosphere, brightest on the day side
   const air = new T.Mesh(new T.SphereGeometry(R * 1.07, 64, 48), new T.ShaderMaterial({ ...additive, side: T.BackSide,
@@ -91,6 +102,13 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, wrap, onS
   // the planet broken into jagged chunks: real surface outside, rough rock inside
   const shards = new T.Group(); shards.visible = false; scene.add(shards);
   const surface = new T.MeshStandardMaterial({ map: earth.globe.material.map, roughness: .95, side: T.DoubleSide });
+  surface.onBeforeCompile = shader => {
+    shader.uniforms.burn = burn;
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\nuniform float burn;${NOISE}`)
+      .replace('#include <dithering_fragment>', `#include <dithering_fragment>
+        vec3 bp=vec3(vMapUv*vec2(46.,23.),0.);float ash=smoothstep(.3,.7,fbm(bp*.35)),ember=pow(1.-abs(fbm(bp)*2.-1.),9.);
+        gl_FragColor.rgb=mix(gl_FragColor.rgb,gl_FragColor.rgb*vec3(.22,.16,.14),ash*burn)+vec3(1.,.3,.02)*ember*burn*1.4;`);
+  };
   const pieces = (() => {
     const src = new T.SphereGeometry(R, 144, 100).toNonIndexed(), p = src.attributes.position, uv = src.attributes.uv;
     const groups = seeds.map(() => []);
@@ -126,6 +144,7 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, wrap, onS
       g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
       g.setAttribute('uv', new T.Float32BufferAttribute(uvs, 2));
       g.addGroup(0, outer, 0); g.addGroup(outer, pos.length / 3 - outer, 1);
+      g.setAttribute('home', new T.Float32BufferAttribute(Array.from({ length: pos.length / 3 }, () => centre.toArray()).flat(), 3));
       g.computeVertexNormals();
       const mesh = new T.Mesh(g, [surface, molten]); shards.add(mesh);
       return { mesh, centre, vel: V(), spin: V(), from: V(), turn: new T.Quaternion() };
@@ -139,15 +158,49 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, wrap, onS
   const boulders = Array.from({ length: 420 }, () => ({ pos: V(), vel: V(), spin: Math.random() * 6, size: .006 + Math.random() ** 3 * .035 }));
   const dummy = new T.Object3D();
 
+  // thin moving cloud layer, shown only when clouds.jpg is supplied
+  const clouds = new T.Mesh(new T.SphereGeometry(R * 1.002, 96, 64), new T.MeshStandardMaterial({ transparent: true, depthWrite: false }));
+  clouds.visible = false; earth.globe.add(clouds);
+
+  // the artwork in assets/skins/
+  const picture = (file, apply) => new T.TextureLoader(manager).load(`assets/skins/${file}`, t => {
+    t.colorSpace = T.SRGBColorSpace; t.anisotropy = 16; apply(t); t.needsUpdate = true;
+  });
+  const skinned = (material, map) => { material.map = map; material.color.set(0xffffff); material.needsUpdate = true; };
+  let hasFire = false;
+  picture('clouds.webp', t => { t.colorSpace = T.NoColorSpace; clouds.material.alphaMap = t; clouds.material.needsUpdate = true; clouds.visible = true; });
+  picture('inside.jpg', t => { t.wrapS = t.wrapT = T.MirroredRepeatWrapping; skin.value = t; hasSkin.value = 1; });
+  picture('comet.jpg', t => { t.wrapS = t.wrapT = T.RepeatWrapping; head.material.emissiveMap = t; skinned(head.material, t); });
+  picture('fireball.jpg', t => { hasFire = true; [...fire, nova].forEach((f, i) => { skinned(f.material, t); f.material.rotation = i * 2.1; }); });
+  picture('spark.webp', t => {
+    t.repeat.set(.34, .34); t.offset.set(.332, .333); // the ember sits in the middle of the picture
+    for (const [group, size] of [[tail, .2], [debris, .055]]) { group.p.material.map = t; group.p.material.size = size; group.p.material.needsUpdate = true; }
+  });
+  // the long tail: a flat picture that turns to face the camera while always trailing behind the comet
+  const L1 = 5.2, H1 = L1 * 644 / 2576;
+  const streak = new T.Mesh(new T.PlaneGeometry(L1, H1).translate(L1 * (.5 - 190 / 2576), -H1 * 22 / 644, 0),
+    new T.MeshBasicMaterial({ side: T.DoubleSide, ...additive }));
+  streak.visible = false; scene.add(streak);
+  picture('trail.jpg', t => { streak.material.map = t; streak.material.needsUpdate = true; });
+  const basis = new T.Matrix4(), face = V(), across = V();
+  const aimStreak = () => {
+    face.copy(cam.position).sub(head.position).normalize();
+    const along = face.dot(n);
+    face.addScaledVector(n, -along).normalize(); across.crossVectors(face, n);
+    streak.quaternion.setFromRotationMatrix(basis.makeBasis(n, across, face));
+    streak.position.copy(head.position).addScaledVector(n, .05);
+    streak.material.opacity = clamp((1 - along * along) * 1.6) * .8; // fades when seen end-on
+  };
+
   // film overlay: black bars, captions, white-out, skip and restore buttons
   const ui = document.createElement('div'); ui.className = 'cine-ui';
-  ui.innerHTML = '<div class="cine-white"></div><div class="cine-bar top"></div><div class="cine-bar bottom"><span aria-live="polite"></span></div><button type="button" class="cine-skip">Skip ✕</button><button type="button" class="cine-restore" hidden></button>';
+  ui.innerHTML = '<div class="cine-shade"></div><div class="cine-white"></div><div class="cine-bar top"></div><div class="cine-bar bottom"><span aria-live="polite"></span></div><button type="button" class="cine-skip">Skip ✕</button><button type="button" class="cine-restore" hidden></button>';
   wrap.append(ui);
   const white = ui.querySelector('.cine-white'), caption = ui.querySelector('span'), heal = ui.querySelector('.cine-restore');
   const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
 
   // sound
-  const files = ['approach', 'blast'].map(n => fetch(`assets/sfx/${n}.mp3`).then(x => x.ok ? x.arrayBuffer() : null).catch(() => null));
+  const files = ['approach', 'blast'].map(n => fetch(url(`assets/sfx/${n}.mp3`)).then(x => x.ok ? x.arrayBuffer() : null).catch(() => null));
   let audio = null, buffers = null, playing = [];
   const hush = () => { playing.forEach(s => s.stop()); playing = []; };
   const sound = async (i, volume = 1) => {
@@ -159,7 +212,7 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, wrap, onS
     s.start(0, i === 0 ? Math.min(time, buffer.duration) : 0); playing.push(s);
   };
 
-  let time = -1, struck = false, broken = false, rebuild = -1;
+  let roll = 0, userYaw = 0, userPitch = 0, time = -1, struck = false, broken = false, rebuild = -1;
   const E = V(), n = V(), side = V(), lift = V(), start = V(), bend = V(), end = V(), look = V(), tmp = V();
   const up = new T.Vector3(0, 1, 0);
   const path = (u, out) => out.copy(start).multiplyScalar((1 - u) ** 2)
@@ -170,16 +223,17 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, wrap, onS
     let i = 0; while (i < FLIGHT.length - 2 && time > FLIGHT[i + 1][0]) i++;
     const a = FLIGHT[Math.max(0, i - 1)], b = FLIGHT[i], c = FLIGHT[i + 1], d = FLIGHT[Math.min(FLIGHT.length - 1, i + 2)];
     const x = clamp((time - b[0]) / (c[0] - b[0])), h = c[0] - b[0];
-    const [focus, az, el, dist] = [1, 2, 3, 4].map(k => {
+    const [focus, az, el, dist, bank, lens] = [1, 2, 3, 4, 5, 6].map(k => {
       const m1 = (c[k] - a[k]) / (c[0] - a[0]) * h, m2 = (d[k] - b[k]) / (d[0] - b[0]) * h, x2 = x * x, x3 = x2 * x;
       return (2 * x3 - 3 * x2 + 1) * b[k] + (x3 - 2 * x2 + x) * m1 + (-2 * x3 + 3 * x2) * c[k] + (x3 - x2) * m2;
     });
+    roll = bank * Math.PI / 180;
     // phones are narrow: stay on the comet until it nears the Earth, and use a wider lens
     const tall = cam.aspect < 1, near = tall ? ease((time - 6) / 2.5) : 1;
     const A = az * Math.PI / 180, B = el * Math.PI / 180;
     const far = tall ? (Math.min(dist, 2.6) * (1 - near) + dist * near) * 1.25 : dist;
-    const fov = tall ? 54 : 40;
-    if (cam.fov !== fov) { cam.fov = fov; cam.updateProjectionMatrix(); }
+    const fov = tall ? lens + 14 : lens;
+    if (Math.abs(cam.fov - fov) > .01) { cam.fov = fov; cam.updateProjectionMatrix(); }
     let aim = clamp(focus * near);
     if (tall) aim = struck ? .5 + .5 * ease((time - HIT) / 1.2) : Math.min(aim, .5); // keep comet and Earth both in frame
     look.copy(head.position).lerp(E, aim);
@@ -190,7 +244,7 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, wrap, onS
 
   // the comet hits: a flash, a spray of ejecta, and cracks start to spread
   const impact = () => {
-    struck = true; head.visible = coma.visible = false;
+    struck = true; head.visible = coma.visible = streak.visible = false;
     earth.globe.updateWorldMatrix(true, false);
     uni.dir.value.copy(earth.globe.worldToLocal(tmp.copy(end))).normalize(); uni.t.value = 0; cracks.visible = true;
     for (const d of debris.items) {
@@ -230,7 +284,7 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, wrap, onS
   };
 
   const clear = () => {
-    [head, coma, tail.p, debris.p, flash, core, wave, shards, lava, rubble, cracks, ...fire].forEach(o => { o.visible = false; });
+    [head, coma, tail.p, debris.p, flash, core, wave, shards, lava, rubble, cracks, streak, nova, ...fire].forEach(o => { o.visible = false; });
     earth.globe.visible = true; air.visible = true; heal.hidden = true; white.style.opacity = 0;
   };
   const finish = () => {
@@ -243,10 +297,11 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, wrap, onS
 
   return {
     get playing() { return time >= 0; },
+    orbit(dx, dy) { userYaw -= dx * .006; userPitch = Math.min(.9, Math.max(-.9, userPitch - dy * .004)); },
     play() {
       if (time >= 0) return;
       clear(); onStart();
-      try { audio ||= new AudioContext(); audio.resume(); } catch { audio = null; }
+            try { audio ||= new AudioContext(); audio.resume(); } catch { audio = null; }
       E.copy(earth.m.position);
       const sunward = E.clone().negate().normalize(), across = V().crossVectors(up, sunward).normalize();
       n.copy(sunward).multiplyScalar(.3).addScaledVector(across, .85).addScaledVector(up, .35).normalize();
@@ -256,7 +311,7 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, wrap, onS
       bend.copy(E).addScaledVector(n, 5); end.copy(E).addScaledVector(n, R);
       head.position.copy(start);
       for (const s of tail.items) { s.life = 0; s.max = 0; }
-      head.visible = coma.visible = tail.p.visible = true; struck = broken = false; rebuild = -1; time = 0;
+      head.visible = coma.visible = tail.p.visible = streak.visible = true; userYaw = userPitch = 0; struck = broken = false; rebuild = -1; time = 0;
       sound(0);
     },
     update(dt) {
@@ -266,18 +321,20 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, wrap, onS
       if (time >= BREAK && !broken) shatter();
       const after = time - HIT, since = time - BREAK;
       const slow = dt * (since < 1.2 ? .4 : since < 2.8 ? .7 : 1); // slow motion as it breaks
+      flow.value += dt; clouds.rotation.y += dt * .03;
+      burn.value = broken ? ease(since / 2.5) * (rebuild < 0 ? 1 : 1 - ease(rebuild / REBUILD)) : 0;
 
       if (!struck) {
         const x = time / HIT; path(.62 * x + .38 * x ** 4, head.position);
         head.rotation.x += dt * 1.3; head.rotation.y += dt * .9;
         const near = ease((time - 7.5) / 2);
         coma.position.copy(head.position); coma.scale.setScalar(.75 + near * .5 + Math.sin(time * 23) * .03);
-        coma.material.color.setHex(0x9fd4ff).lerp(new T.Color(0xff8a35), near); coma.material.opacity = .75;
-        head.material.emissiveIntensity = .08 + near * .45;
+        coma.material.color.setHex(0x9fd4ff).lerp(new T.Color(0xff8a35), near); coma.material.opacity = .4;
+        head.material.emissive.setHex(0x8fa8c8).lerp(new T.Color(0xff7a28), near); head.material.emissiveIntensity = .45 + near * 1.3;
       }
       // tail: sparks born at the head trail back the way it came
       const col = tail.p.geometry.attributes.color, pos = tail.p.geometry.attributes.position, hot = ease((time - 7.5) / 2);
-      let born = struck ? 0 : Math.ceil(dt * 700);
+      let born = struck ? 0 : Math.ceil(dt * 420);
       tail.items.forEach((s, i) => {
         s.life += dt;
         if (s.life >= s.max && born > 0) {
@@ -307,7 +364,7 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, wrap, onS
         flash.scale.setScalar(.3 + ease(after / .4) * 2.6); flash.material.opacity = Math.max(0, 1 - after / 1.2);
         fire.forEach((f, i) => {
           f.visible = after < 2.5 + i; f.position.copy(end).addScaledVector(n, .05 + after * (.06 + i * .04));
-          f.scale.setScalar(.2 + i * .15 + Math.sqrt(Math.max(0, after)) * (.3 + i * .18));
+          f.scale.setScalar((.2 + i * .15 + Math.sqrt(Math.max(0, after)) * (.3 + i * .18)) * (hasFire ? 2 : 1));
           f.material.opacity = clamp(1 - after / (2.5 + i)) * (.85 - i * .15);
         });
         white.style.opacity = !calm ? Math.max(0, .8 - after * 2.4, since >= 0 ? .85 - since * 1.8 : 0) : 0;
@@ -333,6 +390,8 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, wrap, onS
         lava.rotation.y += dt * .4; lava.scale.setScalar(clamp(1 - since / 9) * (1 - back) + back * 1.6);
         core.visible = true; core.position.copy(E); core.scale.setScalar(1.5 + Math.sin(time * 9) * .06);
         core.material.opacity = clamp(1 - since / 7) * .55 * (1 - back) + Math.sin(back * Math.PI) * .5;
+        nova.visible = since < 3.5 && rebuild < 0; nova.position.copy(E);
+        nova.scale.setScalar(1.2 + Math.sqrt(Math.max(0, since)) * 2.6); nova.material.opacity = clamp(1 - since / 3.5) ** 1.5 * .85;
         wave.visible = since < 1.2 && rebuild < 0; wave.scale.setScalar(R + Math.max(0, since) * 1.7);
         wave.material.opacity = clamp(1 - since / 1.2) * .12;
       }
@@ -342,7 +401,15 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, wrap, onS
         const shake = broken ? .2 * Math.exp(-since * 1.8) : .1 * Math.exp(-after * 3) + .012 * after;
         cam.position.add(rand().multiplyScalar(shake));
       }
+      // dragging swings the drone around whatever it is filming
+      tmp.copy(cam.position).sub(look).applyAxisAngle(up, userYaw);
+      const right = V().crossVectors(up, tmp).normalize(); tmp.applyAxisAngle(right, userPitch); cam.position.copy(look).add(tmp);
+      if (!calm) { // slight hand-held drift
+        cam.position.x += Math.sin(time * 1.7) * .012; cam.position.y += Math.sin(time * 2.3 + 1) * .01;
+      }
       cam.lookAt(look);
+      if (!calm) cam.rotateZ(roll);
+      if (!struck) aimStreak();
 
       // the restore button pops up, and presses itself after 5 seconds
       if (time >= OFFER && rebuild < 0) {

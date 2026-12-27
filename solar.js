@@ -1,17 +1,42 @@
+import { preload, url } from './assets.js';
 // 3D solar system styled after the reference footage. Drag to rotate, tap a planet to zoom.
 const st = document.getElementById('solar-stage'), $ = id => document.getElementById(id);
 
+// start downloading quietly once the page itself is ready
+addEventListener('load', () => setTimeout(() => preload(), 800));
+if (document.readyState === 'complete') preload();
+
+const veil = document.createElement('div');
+veil.className = 'solar-loading'; veil.setAttribute('role', 'status');
+veil.innerHTML = '<div class="sl-sky"><i class="sl-sun"></i><i class="sl-orbit a"><b></b></i><i class="sl-orbit b"><b></b></i></div><p>Waking up the solar system…</p><div class="sl-bar"><span></span></div><small>0%</small>';
+document.head.append(Object.assign(document.createElement('style'), { textContent: `
+  #solar-stage{position:relative}
+  .solar-loading{position:absolute;inset:0;z-index:30;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:radial-gradient(circle at 50% 40%,#1b2140,#07080b 70%);border-radius:16px;color:#e9e4dc;font:600 12px 'Space Grotesk',sans-serif;letter-spacing:.08em;transition:opacity .6s}
+  .sl-sky{position:relative;width:130px;height:130px}.sl-sun{position:absolute;inset:47px;border-radius:50%;background:radial-gradient(circle,#fff3c4,#ffad3b 55%,#ff6a00);box-shadow:0 0 30px 8px #ff932f66}
+  .sl-orbit{position:absolute;border:1px solid #ffffff26;border-radius:50%;animation:sl-spin 2.4s linear infinite}.sl-orbit.a{inset:27px}.sl-orbit.b{inset:4px;animation-duration:4s}
+  .sl-orbit b{position:absolute;top:-5px;left:calc(50% - 5px);width:10px;height:10px;border-radius:50%;background:#6fc3ff;box-shadow:0 0 10px #6fc3ff}.sl-orbit.b b{background:#ffb38a;box-shadow:0 0 10px #ffb38a}
+  .sl-bar{width:min(220px,60%);height:5px;border-radius:9px;background:#ffffff1c;overflow:hidden}.sl-bar span{display:block;height:100%;width:0;background:linear-gradient(90deg,#6fc3ff,#ffb38a);transition:width .3s}
+  .solar-loading p{margin:0}@keyframes sl-spin{to{transform:rotate(360deg)}}` }));
+
 async function start() { try {
+  st.append(veil);
+  const ready = preload(k => {
+    veil.querySelector('.sl-bar span').style.width = `${k * 92}%`; veil.querySelector('small').textContent = `${Math.round(k * 92)}%`;
+  });
   const T = await import('https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js');
   const { createImpact } = await import('./impact.js');
-  const r = new T.WebGLRenderer({ antialias: true });
-  r.setPixelRatio(Math.min(devicePixelRatio, 2));
+  await ready;
+  const manager = new T.LoadingManager();
+  manager.setURLModifier(url);
+  const r = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  r.setPixelRatio(Math.min(devicePixelRatio, 3)); // full screen resolution, also on sharp phone screens
   r.setClearColor(0x07080b);
-  const s = new T.Scene(), cam = new T.PerspectiveCamera(40, 1, .1, 900), L = new T.TextureLoader();
-  const load = f => { const t = L.load('assets/space/' + f); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; return t; };
+  const s = new T.Scene(), cam = new T.PerspectiveCamera(40, 1, .1, 900), L = new T.TextureLoader(manager);
+  manager.itemStart('scene'); // held open until everything below has been set up
+  const load = f => { const t = L.load('assets/space/' + f); t.colorSpace = T.SRGBColorSpace; t.anisotropy = r.capabilities.getMaxAnisotropy(); return t; };
   const ambient = new T.AmbientLight(0x8899bb, .45);
   s.add(ambient, new T.PointLight(0xfff2df, 2.8, 0, 0));
-  const sky = load('sky.jpg'); sky.mapping = T.EquirectangularReflectionMapping; s.background = sky;
+  const sky = L.load('assets/skins/stars.jpg'); sky.colorSpace = T.SRGBColorSpace; sky.mapping = T.EquirectangularReflectionMapping; s.background = sky;
 
   // canvas-painted gradients for glows and shadows
   const paint = (size, draw) => {
@@ -163,31 +188,50 @@ async function start() { try {
   };
 
   // canvas and controls
-  const c = r.domElement; c.id = 'sol'; st.after(c); st.style.display = 'none';
-  c.style.cssText = 'display:block;margin:20px auto 8px;border-radius:16px;touch-action:pan-y;cursor:grab';
-  // the canvas lives in a wrapper so the impact film can take over the whole screen
-  const wrap = document.createElement('div'); wrap.className = 'sol-wrap'; c.before(wrap); wrap.append(c);
+  const c = r.domElement; c.id = 'sol';
+  // the wrapper holds the picture and every button, so all of it works in full screen too
+  const wrap = document.createElement('div'); wrap.className = 'sol-wrap';
+  wrap.innerHTML = '<div class="sol-view"></div><button type="button" class="sol-full" aria-label="Full screen">⛶</button><div class="sol-card" hidden aria-live="polite"></div>' +
+    '<div class="sol-bar"><div class="sol-chips"></div><div class="sol-actions"></div><small>Drag to rotate · tap a planet · pinch or scroll to zoom in full screen</small></div>';
+  wrap.querySelector('.sol-view').append(c);
   document.head.append(Object.assign(document.createElement('style'), { textContent: `
-    .sol-wrap{position:relative}.cine-ui{display:none}
-    .sol-wrap.cine{position:fixed;inset:0;z-index:2147483000;background:#000;overflow:hidden}
-    .sol-wrap.cine #sol{margin:0!important;border-radius:0!important;touch-action:none;cursor:default}
-    .cine .cine-ui{display:block;position:absolute;inset:0;pointer-events:none}
+    .sol-wrap{position:relative;width:100%;max-width:900px;margin:20px auto 8px;font-family:'Space Grotesk',sans-serif}
+    .sol-view{position:relative;line-height:0}#sol{display:block;margin:0 auto;border-radius:16px;touch-action:pan-y;cursor:grab}
+    .sol-full{position:absolute;top:10px;right:10px;width:42px;height:42px;border-radius:12px;border:1px solid #ffffff40;background:#07080bb8;color:#fff;font-size:20px;cursor:pointer;z-index:3}
+    .sol-bar{display:flex;flex-direction:column;gap:8px;padding-top:10px}
+    .sol-chips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:2px;justify-content:safe center}
+    .sol-chips button{flex:none;border:1px solid #ffffff2e;border-radius:99px;background:#0d0f15cc;color:#e9e4dc;font:600 11px 'Space Grotesk',sans-serif;padding:8px 12px;cursor:pointer}
+    .sol-chips button[aria-pressed=true]{background:#f0e9dc;color:#17171c}
+    .sol-actions{display:grid;grid-template-columns:repeat(4,auto);gap:8px;justify-content:center}
+    .sol-actions button{border:1px solid #ffffff32;border-radius:99px;background:#0d0f15cc;color:#f0e9dc;font:600 12px 'Space Grotesk',sans-serif;padding:11px 16px;cursor:pointer;white-space:nowrap}
+    .sol-actions .hit{background:linear-gradient(90deg,#ff7a2f,#e0321a);border-color:#ffb38a;color:#fff;box-shadow:0 0 18px #ff5a1f66}
+    .sol-bar small{display:block;text-align:center;opacity:.5;font-size:10px}
+    .sol-card{margin-top:10px;padding:14px 16px;border:1px solid #ffffff22;border-radius:14px;background:#0d0f15e6;color:#e9e4dc;font-size:13px;line-height:1.8}.sol-card[hidden]{display:none}
+    @media(max-width:560px){.sol-actions{grid-template-columns:1fr 1fr}.sol-chips{justify-content:flex-start}}
+    .sol-wrap.full{position:fixed;inset:0;z-index:2147483000;max-width:none;width:100%;height:100%;margin:0;background:#000;overflow:hidden}
+    .full .sol-view{position:absolute;inset:0}.full #sol{border-radius:0;touch-action:none}
+    .full .sol-full{top:calc(12px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right))}
+    .full .sol-bar{position:absolute;left:0;right:0;bottom:0;padding:24px 10px calc(10px + env(safe-area-inset-bottom));background:linear-gradient(transparent,#000c)}
+    .full .sol-card{position:absolute;top:calc(12px + env(safe-area-inset-top));left:12px;margin:0;max-width:min(260px,62%);font-size:12px;line-height:1.7}
+    @media(max-height:520px){.full .sol-bar small{display:none}.full .sol-card{font-size:11px;line-height:1.5}}
+    .cine .sol-bar,.cine .sol-card,.cine .sol-full{display:none}.cine-ui{display:none}
+    .cine .cine-ui{display:block;position:absolute;inset:0;pointer-events:none;z-index:4}
+    .cine-shade{position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 45%,#000b 100%)}
     .cine-white{position:absolute;inset:0;background:#fff4e0;opacity:0}
-    .cine-bar{position:absolute;left:0;right:0;height:9%;background:#000}.cine-bar.top{top:0}
-    .cine-bar.bottom{bottom:0;display:grid;place-items:center;color:#f0e9dc;font:600 13px 'Space Grotesk',sans-serif;letter-spacing:.18em;text-transform:uppercase;text-align:center;padding:0 12px}
-    .cine-restore{position:absolute;left:50%;bottom:calc(9% + 22px);transform:translateX(-50%);pointer-events:auto;border:0;border-radius:99px;background:#f0e9dc;color:#17171c;padding:14px 24px;font:600 14px 'Space Grotesk',sans-serif;cursor:pointer;white-space:nowrap;animation:pop .45s cubic-bezier(.2,1.6,.4,1)}.cine-restore[hidden]{display:none}@keyframes pop{from{opacity:0;scale:.5}}
-    .cine-skip{position:absolute;top:calc(9% + 12px);right:14px;pointer-events:auto;border:1px solid #ffffff55;border-radius:99px;background:#0008;color:#fff;padding:8px 14px;cursor:pointer}` }));
-  const hint = document.createElement('small'); hint.textContent = 'DRAG TO ROTATE · TAP A PLANET TO ZOOM';
-  hint.style.cssText = 'display:block;text-align:center;opacity:.55;margin-bottom:8px';
-  const all = document.createElement('button'); all.type = 'button'; all.className = 'lab-button';
-  all.textContent = 'View whole system'; wrap.after(hint, all);
-  const tour = document.createElement('button'); tour.type = 'button'; tour.className = 'lab-button secondary';
-  tour.textContent = '▶ Guided tour'; tour.style.marginLeft = '8px'; all.after(tour);
-  const card = document.createElement('div'); card.hidden = true; card.setAttribute('aria-live', 'polite');
-  card.style.cssText = 'margin:12px 0;padding:14px 16px;border:1px solid #ffffff22;border-radius:14px;background:#0d0f15;color:#e9e4dc;font-size:13px;line-height:1.8';
-  tour.after(card);
-  const strike = document.createElement('button'); strike.type = 'button'; strike.className = 'lab-button';
-  strike.textContent = '☄ Comet impact'; strike.style.marginLeft = '8px'; tour.after(strike);
+    .cine-bar{position:absolute;left:0;right:0;height:10%;background:#000;animation:bars .7s ease-out}.cine-bar.top{top:0}@keyframes bars{from{height:0}}
+    .cine-bar.bottom{bottom:0;display:grid;place-items:center;color:#f0e9dc;font:600 13px 'Space Grotesk',sans-serif;letter-spacing:.28em;text-transform:uppercase;text-align:center;padding:0 12px}
+    .cine-restore{position:absolute;left:50%;bottom:calc(10% + 22px);transform:translateX(-50%);pointer-events:auto;border:0;border-radius:99px;background:#f0e9dc;color:#17171c;padding:14px 24px;font:600 14px 'Space Grotesk',sans-serif;cursor:pointer;white-space:nowrap;animation:pop .45s cubic-bezier(.2,1.6,.4,1)}.cine-restore[hidden]{display:none}@keyframes pop{from{opacity:0;scale:.5}}
+    .cine-skip{position:absolute;top:calc(10% + 12px);right:14px;pointer-events:auto;border:1px solid #ffffff55;border-radius:99px;background:#0008;color:#fff;padding:8px 14px;cursor:pointer}` }));
+  st.after(wrap);
+  const button = (parent, label, cls = '') => {
+    const b = Object.assign(document.createElement('button'), { type: 'button', textContent: label, className: cls });
+    wrap.querySelector(parent).append(b); return b;
+  };
+  const strike = button('.sol-actions', '☄ Comet impact', 'hit');
+  const tour = button('.sol-actions', '▶ Guided tour');
+  const all = button('.sol-actions', '◎ Whole system');
+  const pause = button('.sol-actions', 'Ⅱ Pause orbits');
+  const card = wrap.querySelector('.sol-card');
   // diameter km, distance from Sun (million km), one spin, one orbit, known moons (NASA, mid-2026)
   const INFO = {
     Pluto: ['2,377', '5,906', '6.4 days', '248 years', 5],
@@ -201,32 +245,51 @@ async function start() { try {
     focus = P[name]; yaw = 0; window.choosePlanet(name);
     const [size, dist, spin, orbit, moons] = INFO[name];
     card.hidden = false;
+    chips.forEach(b => b.setAttribute('aria-pressed', b.textContent === name));
     card.innerHTML = `<b style="font-size:18px">${name}${name === 'Pluto' ? ' · dwarf planet' : ''}</b><br>Diameter: ${size} km<br>From the Sun: ${dist} million km<br>` +
       `One spin: ${spin}<br>One orbit: ${orbit}<br>Known moons: ${moons}`;
   };
   const stop = () => { clearInterval(timer); timer = 0; tour.textContent = '▶ Guided tour'; };
-  const home_ = () => { stop(); focus = null; yaw = 0; pitch = .33; card.hidden = true; };
+  const home_ = () => { stop(); focus = null; yaw = 0; pitch = .33; zoom = 1; card.hidden = true; chips.forEach(b => b.setAttribute('aria-pressed', false)); };
+  const chips = Object.keys(P).map(name => { const b = button('.sol-chips', name); b.onclick = () => { stop(); zoom = 1; show(name); }; return b; });
   tour.onclick = () => {
     if (timer) return stop();
     const names = Object.keys(P); let i = 0;
     tour.textContent = '■ Stop tour'; pitch = .33; show(names[0]);
     timer = setInterval(() => { if (++i < names.length) show(names[i]); else home_(); }, 6000);
   };
-  let focus = null, yaw = 0, pitch = .33, down = null, seen = true;
+  let focus = null, yaw = 0, pitch = .33, down = null, seen = true, zoom = 1, pinch = 0;
+  const touches = new Map();
   let run = !matchMedia('(prefers-reduced-motion:reduce)').matches && !st.classList.contains('paused');
   if (!run) { st.classList.add('paused'); $('orbit-toggle').textContent = '▶ Resume orbits'; }
   all.onclick = home_;
+  const legend = document.querySelector('.planet-legend'); if (legend) legend.style.display = 'none';
   document.querySelectorAll('[data-pick]').forEach(b => b.addEventListener('click', () => { stop(); show(b.dataset.pick); }));
   // the page's own handler runs first and toggles the .paused class
-  $('orbit-toggle').addEventListener('click', () => { run = !st.classList.contains('paused'); });
-  c.onpointerdown = e => { down = { x: e.clientX, y: e.clientY, moved: 0 }; c.setPointerCapture(e.pointerId); };
+  const label = () => { pause.textContent = run ? 'Ⅱ Pause orbits' : '▶ Resume orbits'; };
+  $('orbit-toggle').addEventListener('click', () => { run = !st.classList.contains('paused'); label(); });
+  pause.onclick = () => $('orbit-toggle').click(); label();
+  c.onpointerdown = e => {
+    down = { x: e.clientX, y: e.clientY, moved: 0 }; touches.set(e.pointerId, e); pinch = 0; c.setPointerCapture(e.pointerId);
+  };
   c.onpointermove = e => {
-    if (!down || film.playing) return;
+    if (!down || !touches.has(e.pointerId)) return;
+    touches.set(e.pointerId, e);
+    if (touches.size > 1) {
+      const [p, q] = [...touches.values()], gap = Math.hypot(p.clientX - q.clientX, p.clientY - q.clientY);
+      if (pinch && !film.playing) zoom = Math.min(2.5, Math.max(.35, zoom * pinch / gap));
+      pinch = gap; down.moved = 99; return;
+    }
     const dx = e.clientX - down.x, dy = e.clientY - down.y;
     down.moved += Math.abs(dx) + Math.abs(dy); down.x = e.clientX; down.y = e.clientY;
+    if (film.playing) return film.orbit(dx, dy);
     yaw -= dx * .007; pitch = Math.min(1.35, Math.max(.08, pitch + dy * .005));
   };
-  c.onpointercancel = () => { down = null; };
+  c.onpointercancel = e => { touches.delete(e.pointerId); down = null; pinch = 0; };
+  c.addEventListener('wheel', e => {
+    if (!wrap.classList.contains('full') || film.playing) return;
+    e.preventDefault(); zoom = Math.min(2.5, Math.max(.35, zoom * Math.exp(e.deltaY * .001)));
+  }, { passive: false });
   c.onpointerup = e => {
     if (!film.playing && down && down.moved < 8) {
       // nearest planet on screen, so small planets are easy to tap
@@ -238,41 +301,71 @@ async function start() { try {
       }
       if (hit) { stop(); show(hit); }
     }
-    down = null;
+    touches.delete(e.pointerId); pinch = 0; down = null;
   };
   const fit = () => {
-    if (wrap.classList.contains('cine')) {
-      r.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); return;
+    const full = wrap.classList.contains('full'), host = wrap.parentElement;
+    let w, h;
+    if (full) { w = wrap.clientWidth; h = wrap.clientHeight; }
+    else {
+      const cs = getComputedStyle(host);
+      w = Math.min(host.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), 900);
+      h = Math.round(w / (w < 560 ? 1 : 1.5));
     }
-    const cs = getComputedStyle(c.parentElement);
-    const w = Math.min(c.parentElement.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), 900), h = Math.round(w / 1.286);
-    if (w > 0) { r.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); }
+    if (w > 0 && h > 0) { r.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); }
   };
-  new ResizeObserver(fit).observe(wrap.parentElement); addEventListener('resize', fit); fit();
+  const spot = document.createElement('div'); // holds the page's place while in full screen
+  const fullButton = wrap.querySelector('.sol-full');
+  const setFull = on => {
+    if (on === wrap.classList.contains('full')) return;
+    if (on) {
+      spot.style.height = wrap.offsetHeight + 'px'; wrap.before(spot); document.body.append(wrap);
+      wrap.classList.add('full'); document.body.style.overflow = 'hidden';
+      // iPhones have no element full screen; the fixed overlay above covers that case
+      wrap.requestFullscreen?.().catch(() => {});
+    } else {
+      wrap.classList.remove('full'); document.body.style.overflow = ''; spot.replaceWith(wrap);
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    }
+    fullButton.textContent = on ? '✕' : '⛶'; fullButton.setAttribute('aria-label', on ? 'Exit full screen' : 'Full screen');
+    fit();
+  };
+  fullButton.onclick = () => setFull(!wrap.classList.contains('full'));
+  document.addEventListener('fullscreenchange', () => {
+    if (!document.fullscreenElement && wrap.classList.contains('full')) { film.finish(); setFull(false); }
+    else fit();
+  });
+  addEventListener('keydown', e => { if (e.key === 'Escape' && !film.playing) setFull(false); });
+  new ResizeObserver(fit).observe(wrap.parentElement); new ResizeObserver(fit).observe(wrap); addEventListener('resize', fit); fit();
   // for the film, clear away the glowing dust disk and belts: black space, stars, one hard sunlight
   const dim = film => {
     [disk, haze, warmth, ...grains, ...belts, moonPath].forEach(o => { o.visible = !film; });
-    s.backgroundIntensity = film ? .35 : 1; ambient.intensity = film ? .12 : .45;
+    s.backgroundIntensity = film ? .55 : .9; ambient.intensity = film ? .12 : .45;
   };
-  const spot = document.createElement('div'); // holds the page's place while the film is full screen
+  let wasFull = false;
   const film = createImpact(T, {
-    scene: s, cam, earth: P.Earth, wrap, rockMap: load('rock1.jpg'),
+    scene: s, cam, earth: P.Earth, wrap, rockMap: load('rock1.jpg'), manager, url,
     glowMap: radial([[0, '#fff'], [.25, '#fffb'], [.55, '#fff3'], [1, '#fff0']]),
     onStart: () => {
-      stop(); focus = P.Earth; yaw = 0; pitch = .33; card.hidden = true; down = null; window.choosePlanet('Earth');
+      stop(); focus = P.Earth; yaw = 0; pitch = .33; zoom = 1; card.hidden = true; down = null; window.choosePlanet('Earth');
       moonAngle = Math.atan2(P.Earth.m.position.z, P.Earth.m.position.x) - .35; // behind, out of the comet's way
-      dim(true); moveMoon(0);
-      comet.visible = false; spot.style.height = wrap.offsetHeight + 'px';
-      wrap.before(spot); document.body.append(wrap); wrap.classList.add('cine');
-      document.body.style.overflow = 'hidden'; fit();
+      dim(true); moveMoon(0); comet.visible = false;
+      wasFull = wrap.classList.contains('full'); wrap.classList.add('cine'); setFull(true); fit();
     },
     onEnd: () => {
-      dim(false); spot.replaceWith(wrap); wrap.classList.remove('cine'); document.body.style.overflow = ''; fit();
+      dim(false); wrap.classList.remove('cine'); if (!wasFull) setFull(false); fit();
       comet.visible = true; strike.textContent = '☄ Replay impact';
     }
   });
   strike.onclick = () => film.play();
   new IntersectionObserver(e => { seen = e[0].isIntersecting; }).observe(c);
+  // lift the loading screen only when every picture has arrived and the effects are warmed up
+  const reveal = () => {
+    r.compile(s, cam); st.style.display = 'none'; veil.remove(); fit();
+  };
+  wrap.style.display = 'none';
+  manager.onLoad = () => { wrap.style.display = ''; reveal(); };
+  setTimeout(() => manager.itemEnd('scene'), 0);
   const home = new T.Vector3(18, 0, 0), look = home.clone(), want = new T.Vector3();
   let last = 0, first = true;
   r.setAnimationLoop(now => {
@@ -292,14 +385,14 @@ async function start() { try {
     if (film.playing) { film.update(dt); r.render(s, cam); look.copy(P.Earth.m.position); return; }
     film.update(dt);
     const target = focus ? focus.m.position : home;
-    const dist = focus ? focus.rad * (focus === P.Saturn ? 9 : 7) : 44;
+    const dist = (focus ? focus.rad * (focus === P.Saturn ? 9 : 7) : 44) * zoom * (cam.aspect < 1 ? 1.5 : 1);
     const base = focus ? focus.a * -1 - .9 : 0, az = base + yaw;
     want.set(target.x + Math.sin(az) * Math.cos(pitch) * dist, target.y + Math.sin(pitch) * dist,
       target.z + Math.cos(az) * Math.cos(pitch) * dist);
     const k = first ? 1 : .08; first = false;
     cam.position.lerp(want, k); look.lerp(target, k); cam.lookAt(look); aimComet(); r.render(s, cam);
   });
-} catch (e) { console.warn('3D solar system unavailable', e); } }
+} catch (e) { veil.remove(); console.warn('3D solar system unavailable', e); } }
 
 if (st) new IntersectionObserver((e, o) => { if (e[0].isIntersecting) { o.disconnect(); start(); } },
   { rootMargin: '600px' }).observe(st);
