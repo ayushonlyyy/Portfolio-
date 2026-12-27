@@ -16,22 +16,44 @@ document.head.append(Object.assign(document.createElement('style'), { textConten
   .sl-bar{width:min(220px,60%);height:5px;border-radius:9px;background:#ffffff1c;overflow:hidden}.sl-bar span{display:block;height:100%;width:0;background:linear-gradient(90deg,#6fc3ff,#ffb38a);transition:width .3s}
   .solar-loading p{margin:0}@keyframes sl-spin{to{transform:rotate(360deg)}}` }));
 
+const stage = (n, text) => { const p = veil.querySelector('p'); if (p) p.textContent = `${n}/8 ${text}`; };
 async function start() { try {
   st.append(veil);
+  const gl = document.createElement('canvas').getContext('webgl2');
+  const max = gl ? gl.getParameter(gl.MAX_TEXTURE_SIZE) : 0;
+  gl?.getExtension('WEBGL_lose_context')?.loseContext();
+  if (max < 8192) {
+    veil.innerHTML = `<div style="max-width:320px;padding:16px;text-align:center;line-height:1.7"><b>YOUR DEVICE CANNOT SUPPORT THIS EXPERIENCE</b><p>This Solar System exploration experience requires more powerful graphics hardware. Unfortunately, your current device does not meet the minimum requirements for this experience.</p><p>Detected: ${gl ? 'maximum texture size ' + max : 'WebGL 2 is not available'}. Required: WebGL 2 and 8192 textures. Try an up-to-date browser with hardware acceleration on.</p><button type="button">Check again</button> <a href="#" style="color:#6fc3ff">Back to portfolio</a></div>`;
+    veil.querySelector('button').onclick = () => { veil.innerHTML = ''; veil.remove(); location.reload(); };
+    veil.querySelector('a').onclick = e => { e.preventDefault(); scrollTo({ top: 0, behavior: 'smooth' }); };
+    return;
+  }
+  if (navigator.deviceMemory < 4) veil.append('Low device memory detected: large maps may load slowly.');
+  const { createHD, showSun } = await import('./hd.js');
+  const { createExplore } = await import('./explore.js');
+  const { createVisuals } = await import('./visuals.js');
+  const { createFinale } = await import('./finale.js');
+  const { showGallery } = await import('./gallery.js');
+  const { createFinal } = await import('./final.js');
+  const { createRealism } = await import('./realism.js');
+  stage(1, 'Initializing space environment');
   const T = await import('https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js');
   const { createImpact } = await import('./impact.js');
   const manager = new T.LoadingManager();
   manager.onProgress = (file, loaded, total) => {
     const k = Math.round(loaded / total * 100);
-    veil.querySelector('.sl-bar span').style.width = `${k}%`; veil.querySelector('small').textContent = `${k}%`;
+    veil.querySelector('.sl-bar span').style.width = `${k}%`; veil.querySelector('small').textContent = `${k}% · ${loaded}/${total}`;
+    stage(2, `Loading astronomical assets: ${file.split('/').pop()}`);
   };
   // the blast's pictures load separately, after the solar system is already on screen
   const extras = new T.LoadingManager();
   let startExtras; const whenShown = new Promise(done => { startExtras = done; });
   const r = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-  r.setPixelRatio(Math.min(devicePixelRatio, 3)); // full screen resolution, also on sharp phone screens
+  r.setPixelRatio(Math.min(devicePixelRatio, innerWidth < 700 ? 2 : 3)); // full screen resolution, also on sharp phone screens
   r.setClearColor(0x07080b);
   const s = new T.Scene(), cam = new T.PerspectiveCamera(40, 1, .1, 900), L = new T.TextureLoader(manager);
+  const failed = [];
+  manager.onError = file => failed.push(file.split('/').pop());
   manager.itemStart('scene'); // held open until everything below has been set up
   const load = f => { const t = L.load('assets/space/' + f); t.colorSpace = T.SRGBColorSpace; t.anisotropy = r.capabilities.getMaxAnisotropy(); return t; };
   const ambient = new T.AmbientLight(0x8899bb, .45);
@@ -90,6 +112,7 @@ async function start() { try {
     { blending: T.AdditiveBlending });
   warmth.material.opacity = .2; warmth.position.y = -1.1; s.add(warmth);
 
+  stage(4, 'Constructing celestial bodies');
   // sun
   const ball = (rad, mat) => new T.Mesh(new T.SphereGeometry(rad, 48, 32), mat);
   const sun = ball(4.4, new T.MeshBasicMaterial({ map: load('sun.jpg') })); s.add(sun);
@@ -206,7 +229,7 @@ async function start() { try {
     .sol-actions button{border:1px solid #ffffff32;border-radius:99px;background:#0d0f15cc;color:#f0e9dc;font:600 12px 'Space Grotesk',sans-serif;padding:11px 16px;cursor:pointer;white-space:nowrap}
     .sol-actions .hit{background:linear-gradient(90deg,#ff7a2f,#e0321a);border-color:#ffb38a;color:#fff;box-shadow:0 0 18px #ff5a1f66}
     .sol-bar small{display:block;text-align:center;opacity:.5;font-size:10px}
-    .sol-card{margin-top:10px;padding:14px 16px;border:1px solid #ffffff22;border-radius:14px;background:#0d0f15e6;color:#e9e4dc;font-size:13px;line-height:1.8}.sol-card[hidden]{display:none}
+    .sol-card{margin-top:10px;padding:14px 16px;border:1px solid #ffffff22;border-radius:14px;background:#0d0f15e6;color:#e9e4dc;font-size:13px;line-height:1.8}.sol-card[hidden]{display:none}.sol-card{max-height:45vh;overflow:auto}
     @media(max-width:560px){.sol-actions{grid-template-columns:1fr 1fr}.sol-chips{justify-content:flex-start}}
     .sol-wrap.full{position:fixed;inset:0;z-index:2147483000;max-width:none;width:100%;height:100%;margin:0;background:#000;overflow:hidden}
     .full .sol-view{position:absolute;inset:0}.full #sol{border-radius:0;touch-action:none}
@@ -240,6 +263,7 @@ async function start() { try {
     Jupiter: ['142,984', '778', '9.9 hours', '11.9 years', 115], Saturn: ['120,536', '1,434', '10.7 hours', '29.4 years', 293],
     Uranus: ['51,118', '2,871', '17.2 hours', '84 years', 29], Neptune: ['49,528', '4,495', '16.1 hours', '165 years', 16] };
   let timer = 0;
+  const upgrade = createHD(T, r);
   const show = name => {
     if (film.playing) return;
     focus = P[name]; yaw = 0; window.choosePlanet(name);
@@ -248,6 +272,7 @@ async function start() { try {
     chips.forEach(b => b.setAttribute('aria-pressed', b.textContent === name));
     card.innerHTML = `<b style="font-size:18px">${name}${name === 'Pluto' ? ' · dwarf planet' : ''}</b><br>Diameter: ${size} km<br>From the Sun: ${dist} million km<br>` +
       `One spin: ${spin}<br>One orbit: ${orbit}<br>Known moons: ${moons}`;
+    upgrade(name, P[name], moon, card);
   };
   const stop = () => { clearInterval(timer); timer = 0; tour.textContent = '▶ Guided tour'; };
   const home_ = () => { stop(); focus = null; yaw = 0; pitch = .33; zoom = 1; card.hidden = true; chips.forEach(b => b.setAttribute('aria-pressed', false)); };
@@ -258,6 +283,8 @@ async function start() { try {
     tour.textContent = '■ Stop tour'; pitch = .33; show(names[0]);
     timer = setInterval(() => { if (++i < names.length) show(names[i]); else home_(); }, 6000);
   };
+  button('.sol-actions', '☀ Sun images').onclick = () => { home_(); showSun(card); };
+  button('.sol-actions', '▦ Image library').onclick = () => { home_(); showGallery(card); };
   let focus = null, yaw = 0, pitch = .33, down = null, seen = true, zoom = 1, pinch = 0;
   const touches = new Map();
   let run = !matchMedia('(prefers-reduced-motion:reduce)').matches && !st.classList.contains('paused');
@@ -340,6 +367,10 @@ async function start() { try {
   // for the film, clear away the glowing dust disk and belts: black space, stars, one hard sunlight
   const dim = film => {
     [disk, haze, warmth, ...grains, ...belts, moonPath].forEach(o => { o.visible = !film; });
+    s.children.forEach(o => {
+      if (!o.userData.extra) return;
+      if (film) { o.userData.was = o.visible; o.visible = false; } else o.visible = o.userData.was ?? o.visible;
+    });
     s.backgroundIntensity = film ? .55 : .9; ambient.intensity = film ? .12 : .45;
   };
   let wasFull = false;
@@ -361,7 +392,7 @@ async function start() { try {
   const armed = () => { if (!film.playing && strike.disabled) { strike.disabled = false; strike.textContent = '☄ Comet impact'; } };
   strike.disabled = true; strike.textContent = '⏳ Loading blast…';
   extras.onLoad = armed; setTimeout(armed, 25000);
-  new IntersectionObserver(e => { seen = e[0].isIntersecting; }).observe(c);
+  new IntersectionObserver(e => { seen = e[0].isIntersecting; if (!seen && !film.playing) upgrade.release(); }).observe(c);
   // lift the loading screen only when every picture has arrived and the effects are warmed up
   let shown = false;
   const reveal = () => {
@@ -369,15 +400,44 @@ async function start() { try {
     shown = true; wrap.style.display = ''; st.style.display = 'none'; veil.remove(); fit(); startExtras();
   };
   wrap.style.display = 'none';
-  manager.onLoad = reveal;
-  setTimeout(reveal, 4000); // never hold the visitor longer: late pictures appear as they arrive
+  manager.onLoad = async () => {
+    if (!failed.length) {
+      stage(3, 'Preparing planetary textures');
+      await r.compileAsync(s, cam).catch(e => console.warn(e));
+      stage(8, 'Entering the Solar System'); return reveal();
+    }
+    veil.querySelector('p').textContent = `Could not load: ${failed.join(', ')}`;
+    for (const [textContent, onclick] of [['Retry', () => location.reload()], ['Continue without them', reveal]])
+      veil.append(Object.assign(document.createElement('button'), { type: 'button', textContent, onclick }));
+  };
+  // after 20 s, say so and let the visitor choose; nothing is revealed early by itself
+  setTimeout(() => {
+    if (shown) return;
+    const b = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Still loading. Enter now', onclick: reveal });
+    veil.append(b);
+  }, 20000);
   setTimeout(() => manager.itemEnd('scene'), 0);
   const home = new T.Vector3(18, 0, 0), look = home.clone(), want = new T.Vector3();
+  stage(5, 'Initializing orbital mechanics');
+  const explore = createExplore(T, { scene: s, P, wrap, card, button, home: home_, intro: () => { zoom = 4; let t = setInterval(() => { zoom = Math.max(1, zoom * .96); if (zoom === 1) clearInterval(t); }, 40); c.addEventListener('pointerdown', () => clearInterval(t), { once: true }); } });
+  stage(6, 'Preparing lighting and atmosphere');
+  const visuals = createVisuals(T, { renderer: r, scene: s, sun, P, moon });
+  stage(7, 'Calibrating camera and interactions');
+  const finale = createFinale(T, { scene: s, P, sun, wrap, card, button, home: home_, isTrue: explore.isTrue,
+    view: (body, z, p, y) => { focus = body; zoom = z; pitch = p; yaw = y; } });
+  const prominences = createFinal(T, { scene: s, sun, card, button, home: home_, chips });
+  addEventListener('pagehide', e => {
+    if (e.persisted) return;
+    r.setAnimationLoop(null);
+    s.traverse(o => { o.geometry?.dispose(); for (const m of [o.material].flat()) if (m) { m.map?.dispose(); m.dispose(); } });
+    r.dispose();
+  });
+  const realism = createRealism(T, { scene: s, P, sun, moon });
   let last = 0, first = true;
   r.setAnimationLoop(now => {
     const dt = Math.min((now - last) / 1000, .05); last = now;
     if (!seen && !film.playing) return;
-    const v = film.playing ? 0 : run ? +$('orbit-speed').value || 1 : 0; // planets hold still for the film
+    const v = film.playing ? 0 : run ? (+$('orbit-speed').value || 1) * explore.rate() : 0; // planets hold still for the film
     for (const p of Object.values(P)) {
       p.a -= p.v * v * dt * .8;
       p.m.position.set(Math.cos(p.a) * p.d, Math.sin(p.a) * p.d * p.lift, Math.sin(p.a) * p.d);
@@ -387,6 +447,8 @@ async function start() { try {
     sun.rotation.y += dt * v * .04;
     disk.rotation.z += dt * v * .006; haze.rotation.z += dt * v * .011;
     grains.forEach(g => { g.rotation.y += dt * v * g.userData.speed; });
+    if (!film.playing) explore(dt, run);
+    visuals(dt); finale(dt); prominences(dt); realism(dt);
     moveComet(dt * v * .12); moveMoon(dt * v);
     if (film.playing) { film.update(dt); r.render(s, cam); look.copy(P.Earth.m.position); return; }
     film.update(dt);
@@ -398,7 +460,11 @@ async function start() { try {
     const k = first ? 1 : .08; first = false;
     cam.position.lerp(want, k); look.lerp(target, k); cam.lookAt(look); aimComet(); r.render(s, cam);
   });
-} catch (e) { veil.remove(); console.warn('3D solar system unavailable', e); } }
+} catch (e) {
+  veil.innerHTML = '<p>The 3D solar system could not start.</p><button type="button">Retry</button>';
+  veil.querySelector('button').onclick = () => location.reload();
+  console.warn('3D solar system unavailable', e);
+} }
 
 if (st) new IntersectionObserver((e, o) => { if (e[0].isIntersecting) { o.disconnect(); start(); } },
   { rootMargin: '600px' }).observe(st);
