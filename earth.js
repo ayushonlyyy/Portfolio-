@@ -1,33 +1,103 @@
+// 3D Earth: real satellite imagery on a globe that zooms from space down to streets.
+// No API keys. Imagery: Esri World Imagery · Night lights: NASA GIBS · Names and roads: OpenFreeMap (OpenStreetMap).
 const old=document.getElementById('earth-canvas'),$=i=>document.getElementById(i);
-async function start(){try{
-const T=await import('https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js');
-const L=new T.TextureLoader(),P='https://cdn.jsdelivr.net/gh/mrdoob/three.js@r160/examples/textures/planets/earth_';
-const [day,night,cl]=await Promise.all(['assets/planets/earth.jpg','assets/planets/earth_night.jpg',P+'clouds_1024.png'].map(f=>L.loadAsync(f)));
-const r=new T.WebGLRenderer({antialias:true,alpha:true});r.setPixelRatio(Math.min(devicePixelRatio,1.75));
-const c=r.domElement;c.id='gl';c.tabIndex=0;c.setAttribute('aria-label','3D Earth. Drag or use arrow keys to rotate.');old.after(c);old.style.display='none';
-const s=new T.Scene(),cam=new T.PerspectiveCamera(36,1,.1,50),g=new T.Group();s.add(g);
-const sun={value:new T.Vector3(-.8,.35,.6).normalize()},geo=new T.SphereGeometry(1,96,64);
-const V='varying vec2 u;varying vec3 n,v;void main(){u=uv;n=normalize(mat3(modelMatrix)*normal);vec4 w=modelMatrix*vec4(position,1.);v=cameraPosition-w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}';
-g.add(new T.Mesh(geo,new T.ShaderMaterial({uniforms:{d:{value:day},l:{value:night},sun},vertexShader:V,fragmentShader:'uniform sampler2D d,l;uniform vec3 sun;varying vec2 u;varying vec3 n,v;void main(){float k=dot(n,sun),m=smoothstep(-.15,.3,k),rim=pow(1.-max(dot(n,normalize(v)),0.),3.);vec3 c=mix(texture2D(l,u).rgb*1.3,texture2D(d,u).rgb*(.25+max(k,0.)),m);gl_FragColor=vec4(c+vec3(.25,.5,.9)*rim*(m*.9+.08),1.);}'})));
-const clouds=new T.Mesh(geo,new T.MeshLambertMaterial({map:cl,transparent:true,depthWrite:false}));clouds.scale.setScalar(1.008);g.add(clouds);
-const li=new T.DirectionalLight(0xffffff,3);li.position.copy(sun.value);s.add(li);
-const z=$('earth-zoom'),z0=z?+z.value||1:1,out=document.createElement('output');out.id='coord';c.after(out);
-const still=matchMedia('(prefers-reduced-motion:reduce)').matches;
-let spin=!still,x=.35,y=-2.9,zoom=1,seen=true,pts=new Map(),gap=0;
-const clamp=(a,l,h)=>Math.min(h,Math.max(l,a));
-z?.addEventListener('input',()=>zoom=z.value/z0);
-$('earth-spin')?.addEventListener('click',()=>spin=!spin);
-$('earth-reset')?.addEventListener('click',()=>{x=.35;y=-2.9;zoom=1});
-c.onpointerdown=e=>{c.setPointerCapture(e.pointerId);pts.set(e.pointerId,e)};
-c.onpointerup=c.onpointercancel=e=>{pts.delete(e.pointerId);gap=0};
-c.onpointermove=e=>{const p=pts.get(e.pointerId);if(!p)return;pts.set(e.pointerId,e);
-if(pts.size>1){const[a,b]=[...pts.values()],d=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);if(gap)zoom=clamp(zoom*d/gap,.7,2);gap=d}
-else{y+=(e.clientX-p.clientX)*.006;x=clamp(x+(e.clientY-p.clientY)*.006,-1.4,1.4)}};
-c.onkeydown=e=>{const k={ArrowLeft:[-.1,0],ArrowRight:[.1,0],ArrowUp:[0,-.1],ArrowDown:[0,.1]}[e.key];if(k){e.preventDefault();y+=k[0];x=clamp(x+k[1],-1.4,1.4)}};
-const ro=new ResizeObserver(()=>{const w=c.parentElement.clientWidth;r.setSize(w,w)});ro.observe(c.parentElement);
-new IntersectionObserver(e=>seen=e[0].isIntersecting).observe(c);
-r.setAnimationLoop(()=>{if(!seen)return;if(spin&&!pts.size){y+=.0012;clouds.rotation.y+=.00025}g.rotation.set(x,y,0);cam.position.z=3.6/zoom;
-const lon=((-90-y*180/Math.PI)%360+540)%360-180,lat=x*180/Math.PI;out.textContent=`${Math.abs(lat).toFixed(1)}° ${lat<0?'S':'N'}, ${Math.abs(lon).toFixed(1)}° ${lon<0?'W':'E'}`;r.render(s,cam)});
-addEventListener('pagehide',e=>{if(!e.persisted){r.setAnimationLoop(null);ro.disconnect();geo.dispose();[day,night,cl].forEach(t=>t.dispose());r.dispose()}});
-}catch(e){console.warn('3D Earth unavailable, keeping the 2D globe',e)}}
+const LIB='https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl';
+
+const load=(tag,props)=>new Promise((ok,no)=>{const el=Object.assign(document.createElement(tag),props,{onload:ok,onerror:no});document.head.append(el)});
+const raster=(url,maxzoom,attribution)=>({type:'raster',tiles:[url],tileSize:256,maxzoom,attribution});
+const text=(id,filter,size,extra={})=>({id,type:'symbol',source:'osm','source-layer':'place',filter,...extra,
+  layout:{'text-field':['coalesce',['get','name:en'],['get','name:latin'],['get','name']],'text-font':['Noto Sans Bold'],'text-size':size,'text-max-width':8},
+  paint:{'text-color':'#fff','text-halo-color':'#000c','text-halo-width':1.4}});
+
+const haze=k=>['interpolate',['linear'],['zoom'],0,k,5,k,7,0];
+const STYLE={version:8,projection:{type:'globe'},
+  glyphs:'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+  sources:{
+    sat:raster('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',18,'Imagery © Esri, Maxar, Earthstar Geographics'),
+    lights:raster('https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/2016-01-01/GoogleMapsCompatible_Level8/{z}/{y}/{x}.png',8,'Night lights: NASA GIBS'),
+    osm:{type:'vector',url:'https://tiles.openfreemap.org/planet',attribution:'OpenFreeMap © OpenMapTiles © OpenStreetMap'}
+  },
+  sky:{'atmosphere-blend':haze(.35)},
+  light:{anchor:'map',position:[1.5,210,35]},
+  layers:[
+    {id:'sat',type:'raster',source:'sat'},
+    {id:'lights',type:'raster',source:'lights',layout:{visibility:'none'},paint:{'raster-opacity':['interpolate',['linear'],['zoom'],6,1,10,0]}},
+    // Roads only. Country border lines are deliberately left out.
+    {id:'roads',type:'line',source:'osm','source-layer':'transportation',minzoom:8,
+      filter:['match',['get','class'],['motorway','trunk','primary','secondary'],true,false],
+      paint:{'line-color':'#ffe2a8','line-opacity':.55,'line-width':['interpolate',['exponential',1.5],['zoom'],8,.5,18,7]}},
+    {id:'streets',type:'line',source:'osm','source-layer':'transportation',minzoom:13,
+      filter:['match',['get','class'],['tertiary','minor','service'],true,false],
+      paint:{'line-color':'#fff','line-opacity':.35,'line-width':['interpolate',['exponential',1.5],['zoom'],13,.5,18,4]}},
+    {id:'road-names',type:'symbol',source:'osm','source-layer':'transportation_name',minzoom:13,
+      layout:{'symbol-placement':'line','text-field':['coalesce',['get','name:en'],['get','name:latin'],['get','name']],'text-font':['Noto Sans Regular'],'text-size':11},
+      paint:{'text-color':'#fff','text-halo-color':'#000c','text-halo-width':1.2}},
+    text('countries',['==',['get','class'],'country'],['interpolate',['linear'],['zoom'],2,10,5,15],{minzoom:2,maxzoom:7}),
+    text('cities',['==',['get','class'],'city'],['interpolate',['linear'],['zoom'],4,11,12,20],{minzoom:4,maxzoom:15}),
+    text('towns',['match',['get','class'],['town','village','suburb','neighbourhood'],true,false],12,{minzoom:9})
+  ]};
+
+const CSS=`.earth-visual{display:block!important;overflow:hidden}
+#globe{position:relative;z-index:2;width:100%;max-width:680px;aspect-ratio:1;margin:auto}
+.globe-mode{position:absolute;z-index:3;top:12px;right:12px;display:flex;gap:4px;padding:4px;border-radius:99px;background:#0b0e17cc;border:1px solid #ffffff2e}
+.globe-mode button,.globe-places button{border:0;border-radius:99px;background:none;color:#f0e9dc;font:600 11px 'Space Grotesk',sans-serif;cursor:pointer;padding:8px 12px}
+.globe-mode button[aria-pressed=true]{background:#f0e9dc;color:#17171c}
+.globe-places{position:relative;z-index:3;display:flex;flex-wrap:wrap;gap:6px;justify-content:center;padding:10px}
+.globe-places button{border:1px solid #ffffff2e}
+#globe .maplibregl-ctrl-attrib{font-size:9px}`;
+
+const PLACES={Delhi:[77.209,28.6139],Mumbai:[72.8777,19.076],Tokyo:[139.6917,35.6895],'New York':[-74.006,40.7128],Paris:[2.3522,48.8566]};
+
+async function start(){let box,map;try{
+  await Promise.all([load('link',{rel:'stylesheet',href:LIB+'.css'}),load('script',{src:LIB+'.js'})]);
+  document.head.append(Object.assign(document.createElement('style'),{textContent:CSS}));
+  box=Object.assign(document.createElement('div'),{id:'globe'});old.before(box);old.style.display='none';
+  // Zoom level at which the whole globe fills about 80% of the box.
+  const home=()=>({center:[78,20],zoom:Math.log2(box.clientWidth*.8*Math.PI*Math.cos(20*Math.PI/180)/512),bearing:0,pitch:0});
+  map=new maplibregl.Map({container:box,style:STYLE,...home(),maxZoom:18,cooperativeGestures:true,attributionControl:{compact:true}});
+  map.getCanvas().setAttribute('aria-label','3D Earth. Drag or use arrow keys to move, plus and minus to zoom.');
+
+  const mode=document.createElement('div');mode.className='globe-mode';mode.setAttribute('role','group');mode.setAttribute('aria-label','Day or night view');
+  mode.innerHTML='<button type="button" data-m="day" aria-pressed="true">☀ Day</button><button type="button" data-m="night" aria-pressed="false">☾ Night</button>';
+  box.append(mode);
+  const setMode=night=>{
+    map.setLayoutProperty('lights','visibility',night?'visible':'none');
+    map.setPaintProperty('sat','raster-brightness-max',night?.28:1);
+    map.setPaintProperty('sat','raster-saturation',night?-.45:0);
+    map.setSky({'atmosphere-blend':haze(night?.08:.35)});
+  };
+  let night=false;
+  mode.onclick=e=>{const b=e.target.closest('button');if(!b)return;night=b.dataset.m==='night';
+    for(const x of mode.children)x.setAttribute('aria-pressed',x===b);
+    if(map.getLayer('lights'))setMode(night)};
+  map.once('style.load',()=>setMode(night));
+
+  const still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+  const places=document.createElement('div');places.className='globe-places';
+  for(const [name,center] of Object.entries(PLACES)){
+    const b=Object.assign(document.createElement('button'),{type:'button',textContent:name});
+    b.onclick=()=>map.flyTo({center,zoom:12.5,duration:still?0:4500,essential:true});
+    places.append(b);
+  }
+  box.after(places);
+
+  const z=$('earth-zoom');
+  if(z){Object.assign(z,{min:0,max:18,step:.1});z.value=map.getZoom();z.addEventListener('input',()=>map.jumpTo({zoom:+z.value}))}
+  const readout=()=>{const c=map.getCenter().wrap();
+    $('earth-longitude').textContent=c.lng.toFixed(2)+'°';$('earth-latitude').textContent=c.lat.toFixed(2)+'°';
+    if(z)z.value=map.getZoom()};
+  map.on('move',readout);map.once('load',readout);
+
+  let spin=!still,held=false,seen=true,last=0;
+  $('earth-spin')?.addEventListener('click',()=>spin=!spin);
+  $('earth-reset')?.addEventListener('click',()=>map.flyTo({...home(),duration:still?0:1800}));
+  box.addEventListener('pointerdown',()=>held=true);
+  addEventListener('pointerup',()=>held=false);addEventListener('pointercancel',()=>held=false);
+  new IntersectionObserver(e=>seen=e[0].isIntersecting).observe(box);
+  const tick=t=>{const dt=Math.min(t-last,50);last=t;
+    // Spin only while far out, so a city never drifts away while you look at it.
+    if(spin&&seen&&!held&&!map.isMoving()&&map.getZoom()<3.5){const c=map.getCenter();map.jumpTo({center:[c.lng+dt*.004,c.lat]})}
+    requestAnimationFrame(tick)};
+  requestAnimationFrame(tick);
+}catch(e){console.warn('3D Earth unavailable, keeping the 2D globe',e);map?.remove();box?.remove();old.style.display=''}}
 if(old)new IntersectionObserver((e,o)=>{if(e[0].isIntersecting){o.disconnect();start()}},{rootMargin:'600px'}).observe(old);

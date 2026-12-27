@@ -8,7 +8,7 @@ main section{padding-block:clamp(72px,11vw,150px);border-top:1px solid #8fa3bb26
 #about .paper p{color:var(--steel)!important;max-width:62ch;line-height:1.8}#about h2{font-size:clamp(46px,8vw,110px)!important;line-height:.95}
 #earth .space-lab{border:0!important;background:none!important;box-shadow:none!important;max-width:1320px;margin:auto}
 #earth .earth-layout{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr)!important;align-items:center}
-#gl{display:block;max-width:100%;touch-action:pan-y;cursor:grab}#coord{display:block;text-align:center;color:var(--steel);font-variant-numeric:tabular-nums}
+
 #earth .earth-halo,#earth .earth-orbit-label,#earth .earth-crosshair{display:none}
 @media(max-width:800px){#earth .earth-layout{grid-template-columns:1fr!important}}
 #dots{position:fixed;z-index:50;bottom:calc(10px + env(safe-area-inset-bottom));left:50%;translate:-50%;display:flex;gap:4px;max-width:calc(100% - 24px);overflow-x:auto;background:#05070ce6;border:1px solid #8fa3bb40;border-radius:99px;padding:4px}

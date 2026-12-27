@@ -3,12 +3,14 @@ const st = document.getElementById('solar-stage'), $ = id => document.getElement
 
 async function start() { try {
   const T = await import('https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js');
+  const { createImpact } = await import('./impact.js');
   const r = new T.WebGLRenderer({ antialias: true });
   r.setPixelRatio(Math.min(devicePixelRatio, 2));
   r.setClearColor(0x07080b);
   const s = new T.Scene(), cam = new T.PerspectiveCamera(40, 1, .1, 900), L = new T.TextureLoader();
   const load = f => { const t = L.load('assets/space/' + f); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; return t; };
-  s.add(new T.AmbientLight(0x8899bb, .45), new T.PointLight(0xfff2df, 2.8, 0, 0));
+  const ambient = new T.AmbientLight(0x8899bb, .45);
+  s.add(ambient, new T.PointLight(0xfff2df, 2.8, 0, 0));
   const sky = load('sky.jpg'); sky.mapping = T.EquirectangularReflectionMapping; s.background = sky;
 
   // canvas-painted gradients for glows and shadows
@@ -146,18 +148,46 @@ async function start() { try {
     comet.material.rotation = Math.atan2(headOnScreen.y - sunOnScreen.y, (headOnScreen.x - sunOnScreen.x) * cam.aspect) + .21;
   };
 
+  // the Moon circles the Earth (size and distance not to scale)
+  const moon = ball(.12, new T.MeshStandardMaterial({ map: load('moon.jpg'), roughness: 1 })); s.add(moon);
+  const moonPath = new T.LineLoop(new T.BufferGeometry().setFromPoints(Array.from({ length: 96 }, (_, i) =>
+    new T.Vector3(Math.cos(i / 96 * 6.283) * .85, Math.sin(i / 96 * 6.283) * .09, Math.sin(i / 96 * 6.283) * .85))),
+    new T.LineBasicMaterial({ color: 0xaab4c8, transparent: true, opacity: .22, depthWrite: false }));
+  s.add(moonPath);
+  let moonAngle = 1;
+  const moveMoon = step => {
+    moonAngle += step * .9;
+    moonPath.position.copy(P.Earth.m.position);
+    moon.position.set(Math.cos(moonAngle) * .85, Math.sin(moonAngle) * .09, Math.sin(moonAngle) * .85).add(moonPath.position);
+    moon.rotation.y = -moonAngle;
+  };
+
   // canvas and controls
   const c = r.domElement; c.id = 'sol'; st.after(c); st.style.display = 'none';
   c.style.cssText = 'display:block;margin:20px auto 8px;border-radius:16px;touch-action:pan-y;cursor:grab';
+  // the canvas lives in a wrapper so the impact film can take over the whole screen
+  const wrap = document.createElement('div'); wrap.className = 'sol-wrap'; c.before(wrap); wrap.append(c);
+  document.head.append(Object.assign(document.createElement('style'), { textContent: `
+    .sol-wrap{position:relative}.cine-ui{display:none}
+    .sol-wrap.cine{position:fixed;inset:0;z-index:2147483000;background:#000;overflow:hidden}
+    .sol-wrap.cine #sol{margin:0!important;border-radius:0!important;touch-action:none;cursor:default}
+    .cine .cine-ui{display:block;position:absolute;inset:0;pointer-events:none}
+    .cine-white{position:absolute;inset:0;background:#fff4e0;opacity:0}
+    .cine-bar{position:absolute;left:0;right:0;height:9%;background:#000}.cine-bar.top{top:0}
+    .cine-bar.bottom{bottom:0;display:grid;place-items:center;color:#f0e9dc;font:600 13px 'Space Grotesk',sans-serif;letter-spacing:.18em;text-transform:uppercase;text-align:center;padding:0 12px}
+    .cine-restore{position:absolute;left:50%;bottom:calc(9% + 22px);transform:translateX(-50%);pointer-events:auto;border:0;border-radius:99px;background:#f0e9dc;color:#17171c;padding:14px 24px;font:600 14px 'Space Grotesk',sans-serif;cursor:pointer;white-space:nowrap;animation:pop .45s cubic-bezier(.2,1.6,.4,1)}.cine-restore[hidden]{display:none}@keyframes pop{from{opacity:0;scale:.5}}
+    .cine-skip{position:absolute;top:calc(9% + 12px);right:14px;pointer-events:auto;border:1px solid #ffffff55;border-radius:99px;background:#0008;color:#fff;padding:8px 14px;cursor:pointer}` }));
   const hint = document.createElement('small'); hint.textContent = 'DRAG TO ROTATE · TAP A PLANET TO ZOOM';
   hint.style.cssText = 'display:block;text-align:center;opacity:.55;margin-bottom:8px';
   const all = document.createElement('button'); all.type = 'button'; all.className = 'lab-button';
-  all.textContent = 'View whole system'; c.after(hint, all);
+  all.textContent = 'View whole system'; wrap.after(hint, all);
   const tour = document.createElement('button'); tour.type = 'button'; tour.className = 'lab-button secondary';
   tour.textContent = '▶ Guided tour'; tour.style.marginLeft = '8px'; all.after(tour);
   const card = document.createElement('div'); card.hidden = true; card.setAttribute('aria-live', 'polite');
   card.style.cssText = 'margin:12px 0;padding:14px 16px;border:1px solid #ffffff22;border-radius:14px;background:#0d0f15;color:#e9e4dc;font-size:13px;line-height:1.8';
   tour.after(card);
+  const strike = document.createElement('button'); strike.type = 'button'; strike.className = 'lab-button';
+  strike.textContent = '☄ Comet impact'; strike.style.marginLeft = '8px'; tour.after(strike);
   // diameter km, distance from Sun (million km), one spin, one orbit, known moons (NASA, mid-2026)
   const INFO = {
     Pluto: ['2,377', '5,906', '6.4 days', '248 years', 5],
@@ -167,6 +197,7 @@ async function start() { try {
     Uranus: ['51,118', '2,871', '17.2 hours', '84 years', 29], Neptune: ['49,528', '4,495', '16.1 hours', '165 years', 16] };
   let timer = 0;
   const show = name => {
+    if (film.playing) return;
     focus = P[name]; yaw = 0; window.choosePlanet(name);
     const [size, dist, spin, orbit, moons] = INFO[name];
     card.hidden = false;
@@ -190,14 +221,14 @@ async function start() { try {
   $('orbit-toggle').addEventListener('click', () => { run = !st.classList.contains('paused'); });
   c.onpointerdown = e => { down = { x: e.clientX, y: e.clientY, moved: 0 }; c.setPointerCapture(e.pointerId); };
   c.onpointermove = e => {
-    if (!down) return;
+    if (!down || film.playing) return;
     const dx = e.clientX - down.x, dy = e.clientY - down.y;
     down.moved += Math.abs(dx) + Math.abs(dy); down.x = e.clientX; down.y = e.clientY;
     yaw -= dx * .007; pitch = Math.min(1.35, Math.max(.08, pitch + dy * .005));
   };
   c.onpointercancel = () => { down = null; };
   c.onpointerup = e => {
-    if (down && down.moved < 8) {
+    if (!film.playing && down && down.moved < 8) {
       // nearest planet on screen, so small planets are easy to tap
       const b = c.getBoundingClientRect(); let best = 28, hit = null;
       for (const m of meshes) {
@@ -210,18 +241,44 @@ async function start() { try {
     down = null;
   };
   const fit = () => {
+    if (wrap.classList.contains('cine')) {
+      r.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); return;
+    }
     const cs = getComputedStyle(c.parentElement);
     const w = Math.min(c.parentElement.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), 900), h = Math.round(w / 1.286);
     if (w > 0) { r.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); }
   };
-  new ResizeObserver(fit).observe(c.parentElement); fit();
+  new ResizeObserver(fit).observe(wrap.parentElement); addEventListener('resize', fit); fit();
+  // for the film, clear away the glowing dust disk and belts: black space, stars, one hard sunlight
+  const dim = film => {
+    [disk, haze, warmth, ...grains, ...belts, moonPath].forEach(o => { o.visible = !film; });
+    s.backgroundIntensity = film ? .35 : 1; ambient.intensity = film ? .12 : .45;
+  };
+  const spot = document.createElement('div'); // holds the page's place while the film is full screen
+  const film = createImpact(T, {
+    scene: s, cam, earth: P.Earth, wrap, rockMap: load('rock1.jpg'),
+    glowMap: radial([[0, '#fff'], [.25, '#fffb'], [.55, '#fff3'], [1, '#fff0']]),
+    onStart: () => {
+      stop(); focus = P.Earth; yaw = 0; pitch = .33; card.hidden = true; down = null; window.choosePlanet('Earth');
+      moonAngle = Math.atan2(P.Earth.m.position.z, P.Earth.m.position.x) - .35; // behind, out of the comet's way
+      dim(true); moveMoon(0);
+      comet.visible = false; spot.style.height = wrap.offsetHeight + 'px';
+      wrap.before(spot); document.body.append(wrap); wrap.classList.add('cine');
+      document.body.style.overflow = 'hidden'; fit();
+    },
+    onEnd: () => {
+      dim(false); spot.replaceWith(wrap); wrap.classList.remove('cine'); document.body.style.overflow = ''; fit();
+      comet.visible = true; strike.textContent = '☄ Replay impact';
+    }
+  });
+  strike.onclick = () => film.play();
   new IntersectionObserver(e => { seen = e[0].isIntersecting; }).observe(c);
   const home = new T.Vector3(18, 0, 0), look = home.clone(), want = new T.Vector3();
   let last = 0, first = true;
   r.setAnimationLoop(now => {
     const dt = Math.min((now - last) / 1000, .05); last = now;
-    if (!seen) return;
-    const v = run ? +$('orbit-speed').value || 1 : 0;
+    if (!seen && !film.playing) return;
+    const v = film.playing ? 0 : run ? +$('orbit-speed').value || 1 : 0; // planets hold still for the film
     for (const p of Object.values(P)) {
       p.a -= p.v * v * dt * .8;
       p.m.position.set(Math.cos(p.a) * p.d, Math.sin(p.a) * p.d * p.lift, Math.sin(p.a) * p.d);
@@ -231,7 +288,9 @@ async function start() { try {
     sun.rotation.y += dt * v * .04;
     disk.rotation.z += dt * v * .006; haze.rotation.z += dt * v * .011;
     grains.forEach(g => { g.rotation.y += dt * v * g.userData.speed; });
-    moveComet(dt * v * .12);
+    moveComet(dt * v * .12); moveMoon(dt * v);
+    if (film.playing) { film.update(dt); r.render(s, cam); look.copy(P.Earth.m.position); return; }
+    film.update(dt);
     const target = focus ? focus.m.position : home;
     const dist = focus ? focus.rad * (focus === P.Saturn ? 9 : 7) : 44;
     const base = focus ? focus.a * -1 - .9 : 0, az = base + yaw;
