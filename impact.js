@@ -19,7 +19,7 @@ const NOISE = `float h(vec3 x){return fract(sin(dot(x,vec3(12.9898,78.233,37.719
                mix(mix(h(i+vec3(0,0,1)),h(i+vec3(1,0,1)),f.x),mix(h(i+vec3(0,1,1)),h(i+vec3(1)),f.x),f.y),f.z);}
   float fbm(vec3 x){return n3(x)*.55+n3(x*2.3)*.3+n3(x*5.1)*.15;}`;
 
-export function createImpact(T, { scene, cam, earth, glowMap, rockMap, manager, url, wrap, onStart, onEnd }) {
+export function createImpact(T, { scene, cam, earth, glowMap, rockMap, manager, when, wrap, onStart, onEnd }) {
   const V = () => new T.Vector3(), R = earth.rad;
   const clamp = x => Math.min(1, Math.max(0, x)), ease = x => { x = clamp(x); return x * x * (3 - 2 * x); };
   const rand = () => V().set(Math.random() - .5, Math.random() - .5, Math.random() - .5);
@@ -163,9 +163,15 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, manager, 
   clouds.visible = false; earth.globe.add(clouds);
 
   // the artwork in assets/skins/
-  const picture = (file, apply) => new T.TextureLoader(manager).load(`assets/skins/${file}`, t => {
-    t.colorSpace = T.SRGBColorSpace; t.anisotropy = 16; apply(t); t.needsUpdate = true;
-  });
+  const picture = (file, apply) => {
+    manager.itemStart(file);
+    when.then(() => {
+      new T.TextureLoader(manager).load(`assets/skins/${file}`, t => {
+        t.colorSpace = T.SRGBColorSpace; t.anisotropy = 16; apply(t); t.needsUpdate = true;
+      });
+      manager.itemEnd(file);
+    });
+  };
   const skinned = (material, map) => { material.map = map; material.color.set(0xffffff); material.needsUpdate = true; };
   let hasFire = false;
   picture('clouds.webp', t => { t.colorSpace = T.NoColorSpace; clouds.material.alphaMap = t; clouds.material.needsUpdate = true; clouds.visible = true; });
@@ -200,14 +206,40 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, manager, 
   const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
 
   // sound
-  const files = ['approach', 'blast'].map(n => fetch(url(`assets/sfx/${n}.mp3`)).then(x => x.ok ? x.arrayBuffer() : null).catch(() => null));
-  let audio = null, buffers = null, playing = [];
+  const names = ['approach', 'blast'], saved = [];
+  const fetchSound = i => saved[i] ||= fetch(`assets/sfx/${names[i]}.mp3`)
+    .then(x => x.ok ? x.arrayBuffer() : Promise.reject(new Error('HTTP ' + x.status)))
+    .catch(e => { console.warn(`Sound ${names[i]}.mp3 did not load, using the built-in sound:`, e.message); saved[i] = null; return null; });
+  when.then(() => names.forEach((_, i) => fetchSound(i)));
+
+  // stand-in made in code, so there is sound even when the mp3 files are missing
+  const madeUp = i => {
+    const rate = audio.sampleRate, secs = i === 0 ? HIT : 5, buf = audio.createBuffer(1, Math.ceil(rate * secs), rate), d = buf.getChannelData(0);
+    let low = 0;
+    for (let k = 0; k < d.length; k++) {
+      const t = k / rate, x = t / secs;
+      low += (Math.random() * 2 - 1 - low) * (i === 0 ? .02 : .08 * (1 - x) + .006);
+      const drone = Math.sin(6.283 * 55 * t) + Math.sin(6.283 * 58.3 * t) + .7 * x * x * Math.sin(6.283 * (233 + 90 * x * x) * t) * (.6 + .4 * Math.sin(6.283 * 7 * t));
+      d[k] = i === 0 ? (drone * .22 + low * 3 * x) * (.25 + .75 * x * x) * Math.min(1, t * 2, (secs - t) * 4)
+        : (low * 4 + Math.sin(6.283 * (60 * t - 4 * t * t)) * .6) * Math.exp(-t * .9);
+      d[k] = Math.max(-1, Math.min(1, d[k]));
+    }
+    return buf;
+  };
+
+  let audio = null, playing = [];
+  const decoded = [];
   const hush = () => { playing.forEach(s => s.stop()); playing = []; };
   const sound = async (i, volume = 1) => {
     if (!audio) return;
-    buffers ||= Promise.all(files.map(f => f.then(d => d && audio.decodeAudioData(d.slice(0))).catch(() => null)));
-    const buffer = (await buffers)[i];
-    if (!buffer || time < 0 || (i === 0 && struck)) return;
+    let buffer = decoded[i];
+    if (!buffer) {
+      // give the file a moment; if it is not here yet, play the stand-in instead of staying silent
+      const data = await Promise.race([fetchSound(i), new Promise(done => setTimeout(done, 700))]);
+      if (data) buffer = decoded[i] = await audio.decodeAudioData(data.slice(0)).catch(() => null);
+      buffer ||= madeUp(i);
+    }
+    if (time < 0 || (i === 0 && struck)) return;
     const s = audio.createBufferSource(); s.buffer = buffer; const g = audio.createGain(); g.gain.value = volume; s.connect(g).connect(audio.destination);
     s.start(0, i === 0 ? Math.min(time, buffer.duration) : 0); playing.push(s);
   };
@@ -300,9 +332,13 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, manager, 
     orbit(dx, dy) { userYaw -= dx * .006; userPitch = Math.min(.9, Math.max(-.9, userPitch - dy * .004)); },
     play() {
       if (time >= 0) return;
+      // start the sound system first, while the browser still counts this as the visitor's tap
+      try {
+        if (navigator.audioSession) navigator.audioSession.type = 'playback'; // iPhone: play even with the silent switch on
+        audio ||= new (window.AudioContext || window.webkitAudioContext)(); audio.resume();
+      } catch { audio = null; }
       clear(); onStart();
-            try { audio ||= new AudioContext(); audio.resume(); } catch { audio = null; }
-      E.copy(earth.m.position);
+            E.copy(earth.m.position);
       const sunward = E.clone().negate().normalize(), across = V().crossVectors(up, sunward).normalize();
       n.copy(sunward).multiplyScalar(.3).addScaledVector(across, .85).addScaledVector(up, .35).normalize();
       side.copy(sunward).addScaledVector(up, .25).addScaledVector(n, -sunward.dot(n)).normalize();

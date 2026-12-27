@@ -1,17 +1,15 @@
-import { preload, url } from './assets.js';
 // 3D solar system styled after the reference footage. Drag to rotate, tap a planet to zoom.
 const st = document.getElementById('solar-stage'), $ = id => document.getElementById(id);
 
-// start downloading quietly once the page itself is ready
-addEventListener('load', () => setTimeout(() => preload(), 800));
-if (document.readyState === 'complete') preload();
+// pictures and sounds are kept on the device for the next visit
+navigator.serviceWorker?.register('sw.js').catch(() => {});
 
 const veil = document.createElement('div');
 veil.className = 'solar-loading'; veil.setAttribute('role', 'status');
 veil.innerHTML = '<div class="sl-sky"><i class="sl-sun"></i><i class="sl-orbit a"><b></b></i><i class="sl-orbit b"><b></b></i></div><p>Waking up the solar system…</p><div class="sl-bar"><span></span></div><small>0%</small>';
 document.head.append(Object.assign(document.createElement('style'), { textContent: `
   #solar-stage{position:relative}
-  .solar-loading{position:absolute;inset:0;z-index:30;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:radial-gradient(circle at 50% 40%,#1b2140,#07080b 70%);border-radius:16px;color:#e9e4dc;font:600 12px 'Space Grotesk',sans-serif;letter-spacing:.08em;transition:opacity .6s}
+  .solar-loading{position:absolute;inset:0;z-index:30;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:#000;border-radius:16px;color:#e9e4dc;font:600 12px 'Space Grotesk',sans-serif;letter-spacing:.08em;transition:opacity .6s}
   .sl-sky{position:relative;width:130px;height:130px}.sl-sun{position:absolute;inset:47px;border-radius:50%;background:radial-gradient(circle,#fff3c4,#ffad3b 55%,#ff6a00);box-shadow:0 0 30px 8px #ff932f66}
   .sl-orbit{position:absolute;border:1px solid #ffffff26;border-radius:50%;animation:sl-spin 2.4s linear infinite}.sl-orbit.a{inset:27px}.sl-orbit.b{inset:4px;animation-duration:4s}
   .sl-orbit b{position:absolute;top:-5px;left:calc(50% - 5px);width:10px;height:10px;border-radius:50%;background:#6fc3ff;box-shadow:0 0 10px #6fc3ff}.sl-orbit.b b{background:#ffb38a;box-shadow:0 0 10px #ffb38a}
@@ -20,14 +18,16 @@ document.head.append(Object.assign(document.createElement('style'), { textConten
 
 async function start() { try {
   st.append(veil);
-  const ready = preload(k => {
-    veil.querySelector('.sl-bar span').style.width = `${k * 92}%`; veil.querySelector('small').textContent = `${Math.round(k * 92)}%`;
-  });
   const T = await import('https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js');
   const { createImpact } = await import('./impact.js');
-  await ready;
   const manager = new T.LoadingManager();
-  manager.setURLModifier(url);
+  manager.onProgress = (file, loaded, total) => {
+    const k = Math.round(loaded / total * 100);
+    veil.querySelector('.sl-bar span').style.width = `${k}%`; veil.querySelector('small').textContent = `${k}%`;
+  };
+  // the blast's pictures load separately, after the solar system is already on screen
+  const extras = new T.LoadingManager();
+  let startExtras; const whenShown = new Promise(done => { startExtras = done; });
   const r = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   r.setPixelRatio(Math.min(devicePixelRatio, 3)); // full screen resolution, also on sharp phone screens
   r.setClearColor(0x07080b);
@@ -344,7 +344,7 @@ async function start() { try {
   };
   let wasFull = false;
   const film = createImpact(T, {
-    scene: s, cam, earth: P.Earth, wrap, rockMap: load('rock1.jpg'), manager, url,
+    scene: s, cam, earth: P.Earth, wrap, rockMap: load('rock1.jpg'), manager: extras, when: whenShown,
     glowMap: radial([[0, '#fff'], [.25, '#fffb'], [.55, '#fff3'], [1, '#fff0']]),
     onStart: () => {
       stop(); focus = P.Earth; yaw = 0; pitch = .33; zoom = 1; card.hidden = true; down = null; window.choosePlanet('Earth');
@@ -358,13 +358,19 @@ async function start() { try {
     }
   });
   strike.onclick = () => film.play();
+  const armed = () => { if (!film.playing && strike.disabled) { strike.disabled = false; strike.textContent = '☄ Comet impact'; } };
+  strike.disabled = true; strike.textContent = '⏳ Loading blast…';
+  extras.onLoad = armed; setTimeout(armed, 25000);
   new IntersectionObserver(e => { seen = e[0].isIntersecting; }).observe(c);
   // lift the loading screen only when every picture has arrived and the effects are warmed up
+  let shown = false;
   const reveal = () => {
-    r.compile(s, cam); st.style.display = 'none'; veil.remove(); fit();
+    if (shown) return;
+    shown = true; wrap.style.display = ''; st.style.display = 'none'; veil.remove(); fit(); startExtras();
   };
   wrap.style.display = 'none';
-  manager.onLoad = () => { wrap.style.display = ''; reveal(); };
+  manager.onLoad = reveal;
+  setTimeout(reveal, 4000); // never hold the visitor longer: late pictures appear as they arrive
   setTimeout(() => manager.itemEnd('scene'), 0);
   const home = new T.Vector3(18, 0, 0), look = home.clone(), want = new T.Vector3();
   let last = 0, first = true;
