@@ -29,3 +29,6 @@ If this site is ever used commercially, or if you want every file to carry a cle
 replace the items in bold.
 
 Voyager data: NASA Science, Voyager mission pages (https://science.nasa.gov/mission/voyager/); sky positions from TheSkyLive and Wikipedia.
+
+## Interior textures
+`assets/interior/*.jpg` and `assets/skins/inside.jpg`: AI-generated illustrations (ChatGPT), supplied by the site owner. Not photographs of any planet interior.

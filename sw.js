@@ -7,7 +7,7 @@ self.addEventListener('activate', e => e.waitUntil(caches.keys()
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || e.request.headers.has('range') || u.origin !== location.origin ||
-      !/\/assets\/(space|skins|sfx)\//.test(u.pathname)) return;
+      !/\/assets\/(space|skins|sfx|interior)\//.test(u.pathname)) return;
   e.respondWith(caches.open(CACHE).then(async cache => {
     const saved = await cache.match(e.request);
     const fresh = fetch(e.request).then(res => { if (res.status === 200) cache.put(e.request, res.clone()); return res; });
