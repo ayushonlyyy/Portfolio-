@@ -83,7 +83,9 @@ export function createSun(T, keep) {
     cmeT = 0; flare(k); dispatchEvent(new Event('solar-cme')); events.forEach(f => f('cme', k));
   }
 
+  let wait = 4, count = 0; // flares fire by themselves; every third one throws a mass ejection
   function update(dt, time, R, camera) {
+    if ((wait -= dt) < 0) { wait = 7 + Math.random() * 8; if (++count % 3) flare(); else eject(); }
     uniforms.time.value = time;
     spin.scale.setScalar(R);
     corona.material.uniforms.R.value = R; corona.material.uniforms.size.value = R * 4.5;

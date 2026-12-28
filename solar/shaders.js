@@ -164,7 +164,7 @@ void main(){
  col*=limbD*(.35+.65*umbra)*(umbra*.5+.5);
  col+=vec3(1.,.85,.55)*fac*(1.-mu)*.45;
  if(euv>.5){ // real SDO/AIA image; the far side mirrors the near side (not observed)
-  col=texture2D(aia,.5+vO.xy*(euv>2.5?.387:.4)).rgb*(.82+.36*g);} // live granulation keeps close-ups sharp
+  col=texture2D(aia,.5+vO.xy*(euv>2.5?.387:.4)).rgb*(.82+.36*g)*1.2;} // live granulation keeps close-ups sharp
  // flare ribbons: two bright, twisting strands around the active region
  if(flare>0.){float d=distance(vO,flareDir);
   float ribbon=pow(1.-abs(fbm(vO*34.+time*.6)*2.-1.),6.);

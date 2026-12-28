@@ -16,7 +16,8 @@ export async function loadGLB(T, url, keep) {
   const map = (info, srgb) => { if (!info) return null; const t = textures[info.index]; if (srgb) t.colorSpace = T.SRGBColorSpace; return t; };
   const mats = (j.materials || []).map(m => { const p = m.pbrMetallicRoughness || {}, mr = map(p.metallicRoughnessTexture);
     const out = keep(new T.MeshStandardMaterial({ map: map(p.baseColorTexture, true), normalMap: map(m.normalTexture), metalnessMap: mr, roughnessMap: mr,
-      metalness: Math.min(p.metallicFactor ?? 1, .5), roughness: p.roughnessFactor ?? 1, side: T.DoubleSide, emissive: 0x151515 }));
+      metalness: Math.min(p.metallicFactor ?? 1, .5), roughness: p.roughnessFactor ?? 1, side: T.DoubleSide, emissive: 0x555555 }));
+    out.emissiveMap = out.map; if (out.map) out.map.anisotropy = 8; else out.emissive.setScalar(.03);
     if (p.baseColorFactor) out.color.setRGB(...p.baseColorFactor.slice(0, 3)); return out; });
   const node = i => { const s = j.nodes[i], o = new T.Group();
     if (s.matrix) new T.Matrix4().fromArray(s.matrix).decompose(o.position, o.quaternion, o.scale);

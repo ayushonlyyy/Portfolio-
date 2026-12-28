@@ -196,7 +196,8 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
     const time = { jd: jd0, speed: 4, dir: 1, playing: !calm, chosen: false };
     const cam = { az: .5, el: .42, k: 1, target: 'sun', mode: 'system' }; // k = zoom multiplier
     let flight = null, settle = null, clock = 0, last = performance.now(), intro = null, panelTab = 'overview', tour = null, hdId = null, hdJob = null, hdFailed = null, idle = 0;
-    const toggles = { labels: true, orbits: true, belts: true, comets: true, craft: true, fill: false, field: false, euv: false, radar: false };
+    world.sun.uniforms.setView(2); // real AIA 171 image by default
+    const toggles = { labels: true, orbits: true, belts: true, comets: true, craft: true, fill: false, field: false, euv: 2, radar: false };
 
     const hud = el('div', 'x-hud'), labelLayer = el('div', 'x-labels');
     root.append(canvas, labelLayer, hud);
@@ -227,7 +228,7 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
     const bClose = tool('close', 'Exit', close, 'Close explorer and return to portfolio');
     const bShow = btn('Show controls', () => root.classList.remove('clean'), 'x-show');
     const bEclipse = btn('Eclipse 2027', () => { scaleSel.value = 'true'; scaleSel.onchange(); time.jd = jdFromDate(new Date('2027-08-02T10:07:00Z')); time.playing = false; time.chosen = true; shownDay = null; select('earth'); });
-    bEclipse.style.cssText = 'position:absolute;left:8px;top:calc(env(safe-area-inset-top,0px) + 112px);z-index:6'; root.append(bEclipse);
+    bEclipse.style.cssText = 'position:absolute;left:8px;top:calc(env(safe-area-inset-top,0px) + 122px);z-index:6'; root.append(bEclipse);
     tools.append(scaleSel, bHome, bReset, bCompare, bTour, bView, bQuality, bPhoto, bHide, bFull, bClose);
     function photo() {
       world.scene.updateMatrixWorld(); renderer.render(world.scene, world.camera);
