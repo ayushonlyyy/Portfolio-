@@ -5,6 +5,7 @@ import { planetPosition, cometPosition, orientation, moonEcliptic, elements, orb
 import { BODY_VERT, BODY_FRAG, AIR_VERT, AIR_FRAG, RING_VERT, RING_FRAG, BELT_VERT, BELT_FRAG, CUT_VERT, CUT_FRAG } from './shaders.js';
 import { LAYERS } from './layers.js';
 import { createSun } from './sun.js';
+import { CRAFT, craftPosition, craftModel } from './voyager.js';
 
 const UNIT = 100; // scene units per au in linear modes
 export const MODES = {
@@ -23,9 +24,9 @@ const AIR = {
 };
 const BUMP = { earth: .9, moon: 1.3, mars: 1.1, mercury: 1.0, venus: .25, pluto: .9, charon: .9, ceres: .8 };
 
-export function createWorld(T, renderer, images) {
+export function createWorld(T, renderer, images, { lite = false } = {}) {
   const scene = new T.Scene(), camera = new T.PerspectiveCamera(40, 1, .001, 1e6);
-  const aniso = renderer.capabilities.getMaxAnisotropy();
+  const aniso = Math.min(lite ? 4 : 16, renderer.capabilities.getMaxAnisotropy());
   const disposables = new Set(), keep = x => (disposables.add(x), x);
   const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
 
@@ -39,7 +40,7 @@ export function createWorld(T, renderer, images) {
   const tex = {};
   for (const [name, bmp] of Object.entries(images)) tex[name] = texture(bmp, { srgb: !DATA.test(name), wrap: !/ring/.test(name) });
 
-  const sphere = keep(new T.SphereGeometry(1, 160, 100)), smallSphere = keep(new T.SphereGeometry(1, 72, 48));
+  const sphere = keep(new T.SphereGeometry(1, lite ? 96 : 160, lite ? 64 : 100)), smallSphere = keep(new T.SphereGeometry(1, lite ? 48 : 72, lite ? 32 : 48));
   const shared = { sunPos: { value: V() }, fill: { value: 0 } };
   let mode = 'explorer';
 
@@ -60,6 +61,7 @@ export function createWorld(T, renderer, images) {
     return visRadius(p) * (1.5 + .72 * Math.sqrt(m.a / p.r));
   };
 
+  let craft = null;
   // ---------- bodies ----------
   const bodies = {};
   const material = (b, extraUniforms, defines) => keep(new T.ShaderMaterial({
@@ -91,7 +93,7 @@ export function createWorld(T, renderer, images) {
     const air = AIR[b.id];
     if (air) {
       const [top, H, beta, mie, strength] = air;
-      o.air = new T.Mesh(smallSphere, keep(new T.ShaderMaterial({ vertexShader: AIR_VERT, fragmentShader: AIR_FRAG,
+      o.air = new T.Mesh(smallSphere, keep(new T.ShaderMaterial({ vertexShader: AIR_VERT, fragmentShader: AIR_FRAG, defines: { STEPS: lite ? 5 : 8 },
         transparent: true, depthWrite: false, blending: T.AdditiveBlending,
         uniforms: { sunPos: shared.sunPos, center: mat.uniforms.center, R: { value: 1 }, Rt: { value: top }, H: { value: H },
           beta: { value: V(...beta) }, mie: { value: V(...mie) }, strength: { value: strength } } })));
@@ -126,7 +128,7 @@ export function createWorld(T, renderer, images) {
   const skyMat = keep(new T.MeshBasicMaterial({ map: tex.milkyway, side: T.BackSide, depthTest: false, depthWrite: false, color: new T.Color(1.5, 1.5, 1.6) }));
   const sky = new T.Mesh(smallSphere, skyMat); sky.renderOrder = -10; sky.frustumCulled = false; sky.rotation.x = 60 * Math.PI / 180; sky.scale.setScalar(5e4); scene.add(sky);
   {
-    const n = 4200, pos = new Float32Array(n * 3), col = new Float32Array(n * 3), tint = new T.Color();
+    const n = lite ? 1800 : 4200, pos = new Float32Array(n * 3), col = new Float32Array(n * 3), tint = new T.Color();
     let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     for (let i = 0; i < n; i++) {
       const u = rnd() * 2 - 1, a = rnd() * 6.2832, s = Math.sqrt(1 - u * u), mag = .12 + rnd() ** 7 * .95;
@@ -166,6 +168,7 @@ export function createWorld(T, renderer, images) {
   let seed = 11; const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647, gauss = () => rnd() + rnd() + rnd() - 1.5;
   const beltMats = [];
   function belt(count, make, color, opacity, size) {
+    if (lite) count = Math.round(count * .4);
     const orb = new Float32Array(count * 4), orb2 = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
       const [a, e, inc, node, peri, M] = make(i);
@@ -219,6 +222,44 @@ export function createWorld(T, renderer, images) {
     field.add(l);
   }
 
+  // ---------- Voyager spacecraft ----------
+  const craftLines = new T.Group(); scene.add(craftLines);
+  const sunLight = new T.DirectionalLight(0xfff4e0, 2.2), skyLight = new T.HemisphereLight(0x9fb4d8, 0x1a1410, .9);
+  scene.add(sunLight, sunLight.target, skyLight);
+  craft = CRAFT.map(c => {
+    const group = craftModel(T, keep); scene.add(group);
+    group.rotation.set(c.id === 'voyager1' ? .5 : -.35, c.id === 'voyager1' ? .7 : 2.4, .25);
+    const path = line(c.id === 'voyager1' ? 0xd9b45c : 0x5cc7d9, .55, 600); craftLines.add(path);
+    const o = bodies[c.id] = { data: c, group, pos: V(), r: 1, pole: V(0, 1, 0), mesh: group, visible: false };
+    return { c, o, path };
+  });
+  const craftPath = (jd) => {
+    const p = [0, 0, 0], v = V();
+    for (const { c, path } of craft) {
+      const a = path.geometry.attributes.position, start = c.nodes[0][0], end = Math.max(jd, start);
+      for (let k = 0; k < 600; k++) {
+        // more samples near the planets, fewer far out
+        const t = start + (end - start) * (k / 599) ** 2.2;
+        craftPosition(c, t, p); mapHelio(p, v); a.setXYZ(k, v.x, v.y, v.z);
+      }
+      a.needsUpdate = true;
+    }
+  };
+  let craftJd = -1e9;
+  function placeCraft(jd, origin) {
+    if (Math.abs(jd - craftJd) > 20) { craftJd = jd; craftPath(jd); }
+    craftLines.position.copy(origin).negate(); craftLines.visible = flags.craft && flags.orbits;
+    for (const { c, o } of craft) {
+      const launched = craftPosition(c, jd, tmpA);
+      o.visible = !!launched && flags.craft;
+      if (launched) mapHelio(tmpA, o.pos);
+      o.r = mode === 'explorer' ? 1.1 : mode === 'distance' ? .6 : .02;
+      o.group.position.copy(o.pos).sub(origin); o.group.scale.setScalar(o.r);
+      o.group.visible = o.visible;
+    }
+    sunLight.position.copy(origin).negate().normalize(); sunLight.target.position.set(0, 0, 0);
+  }
+
   // ---------- cross-section ----------
   let cutState = null;
   const cutGeo = keep(new T.CircleGeometry(1, 96, -Math.PI / 2, Math.PI));
@@ -236,7 +277,10 @@ export function createWorld(T, renderer, images) {
     o.mat.uniforms.cut.value = 1; o.mat.uniforms.cutA.value.copy(dir(phi + Math.PI / 4)); o.mat.uniforms.cutB.value.copy(dir(phi - Math.PI / 4));
     if (o.clouds) o.clouds.visible = false; if (o.air) o.air.visible = false;
     const colors = [0, 1, 2, 3, 4].map(i => new T.Color(layers[i]?.color || '#000'));
-    const uniforms = { colors: { value: colors }, radii: { value: [0, 1, 2, 3, 4].map(i => layers[i]?.r ?? 0) }, count: { value: layers.length }, hi: { value: -1 } };
+    // how each layer is drawn: 0 crust, 1 mantle, 2 liquid, 3 solid core, 4 gas, 5 glowing solar interior
+    const kind = l => /Radiative|^Core$/.test(l.name) && id === 'sun' ? 5 : /Convective|envelope|Molecular/.test(l.name) ? (id === 'sun' ? 2 : 4)
+      : /liquid|Liquid|ocean|Metallic|Fluid/.test(l.name) ? 2 : /[Cc]ore/.test(l.name) ? 3 : /[Mm]antle/.test(l.name) && !/Crust/.test(l.name) ? 1 : /Crust and/.test(l.name) ? 1 : 0;
+    const uniforms = { time: { value: 0 }, kind: { value: [0, 1, 2, 3, 4].map(i => layers[i] ? kind(layers[i]) : 0) }, colors: { value: colors }, radii: { value: [0, 1, 2, 3, 4].map(i => layers[i]?.r ?? 0) }, count: { value: layers.length }, hi: { value: -1 } };
     const faces = [phi - Math.PI / 4, phi + Math.PI / 4].map(a => {
       const f = new T.Mesh(cutGeo, new T.ShaderMaterial({ vertexShader: CUT_VERT, fragmentShader: CUT_FRAG, uniforms, side: T.DoubleSide }));
       f.rotation.y = -a; o.mesh.add(f); return f;
@@ -251,7 +295,7 @@ export function createWorld(T, renderer, images) {
     const z = V().crossVectors(x, y); basis.makeBasis(x, y, z); target.quaternion.setFromRotationMatrix(basis);
     o.pole.copy(y);
   };
-  const flags = { orbits: true, belts: true, comets: true };
+  const flags = { orbits: true, belts: true, comets: true, craft: true };
   let focusId = null;
 
   function moonOffset(m, jd, out) {
@@ -266,6 +310,7 @@ export function createWorld(T, renderer, images) {
   }
 
   function updatePositions(jd) {
+    for (const { c, o } of craft || []) if (craftPosition(c, jd, tmpA)) mapHelio(tmpA, o.pos);
     bodies.sun.pos.set(0, 0, 0);
     for (const b of planets) mapHelio(planetPosition(b.id, jd, tmpA), bodies[b.id].pos);
     for (const b of BODIES) {
@@ -285,11 +330,12 @@ export function createWorld(T, renderer, images) {
 
   function update(jd, origin, realDt, time, focus) {
     focusId = focus;
-    if (cutState) { cutState.jd ??= jd; }
+    if (cutState) cutState.uniforms.time.value = time;
+    placeCraft(jd, origin);
     if (Math.abs(jd - linesJd) > 3650) buildLines(jd);
     shared.sunPos.value.copy(origin).negate();
     orbitGroup.position.copy(origin).negate(); orbitGroup.visible = flags.orbits;
-    const sys = focus && (byId[focus].parent || focus);
+    const sys = focus && (byId[focus]?.parent || focus);
     for (const b of ALL) {
       if (b.id === 'sun') continue;
       const o = bodies[b.id], R = o.r, moon = !!b.parent;
@@ -359,14 +405,14 @@ export function createWorld(T, renderer, images) {
   }
 
   return {
-    scene, camera, bodies, comets, sun, texture, field, flags,
+    craft: CRAFT, scene, camera, bodies, comets, sun, texture, field, flags,
     get mode() { return mode; },
-    setMode(m, jd) { mode = m; updatePositions(jd); buildLines(jd); },
+    setMode(m, jd) { mode = m; updatePositions(jd); buildLines(jd); craftJd = -1e9; },
     updatePositions, update, moonDistance, visRadius,
     setFill(v) { shared.fill.value = v; },
     setCut, get cut() { return cutState?.id; },
     highlightLayer(i) { if (cutState) cutState.uniforms.hi.value = i; },
-    init(jd) { updatePositions(jd); buildLines(jd); },
+    init(jd) { updatePositions(jd); buildLines(jd); placeCraft(jd, V()); },
     // swap a body's surface to a sharper set, and back
     detail(id, map, normal, clouds) {
       const o = bodies[id]; o.base ||= { map: o.mat.uniforms.map.value, normal: o.mat.uniforms.normalMap?.value, clouds: o.clouds?.material.uniforms.map.value };

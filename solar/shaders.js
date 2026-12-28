@@ -92,8 +92,8 @@ void main(){
  float rt=Rt/R;vec2 a=sphere(o,d,rt);if(a.y<0.)discard;
  vec3 p0=o+d*max(a.x,0.);vec2 g=sphere(p0,d,1.);
  float far=a.y-max(a.x,0.);if(g.x>0.&&g.y>g.x)far=min(far,g.x);
- float h=H/R,ds=far/8.,depth=0.;vec3 sum=vec3(0.);
- for(int i=0;i<8;i++){vec3 p=p0+d*(ds*(float(i)+.5));float alt=max(length(p)-1.,0.);
+ float h=H/R,ds=far/float(STEPS),depth=0.;vec3 sum=vec3(0.);
+ for(int i=0;i<STEPS;i++){vec3 p=p0+d*(ds*(float(i)+.5));float alt=max(length(p)-1.,0.);
   float dens=exp(-alt/h)*ds/h;depth+=dens;
   float mu=dot(normalize(p),L);float day=smoothstep(-.22,.22,mu);
   vec3 sunset=exp(-beta*max(.25-mu,0.)*9.);
@@ -231,16 +231,45 @@ void main(){vec2 c=gl_PointCoord-.5;float d=dot(c,c);if(d>.25)discard;
 // internal-structure cross-section faces
 export const CUT_VERT = `varying vec2 q;void main(){q=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`;
 export const CUT_FRAG = `
-uniform vec3 colors[5];uniform float radii[5];uniform int count;uniform float hi;varying vec2 q;
+uniform vec3 colors[5];uniform float radii[5],kind[5];uniform int count;uniform float hi,time;varying vec2 q;
 ${NOISE}
+// distance to the nearest of a jittered grid of points: crystals and grains
+float cells(vec2 p){vec2 i=floor(p),f=fract(p);float a=8.,b=8.;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 o=vec2(x,y);
+ vec2 h=vec2(noise(vec3(i+o,1.7)*7.3),noise(vec3(i+o,4.1)*5.9));float d=length(o+h-f);if(d<a){b=a;a=d;}else if(d<b)b=d;}return b-a;}
 void main(){
+ float wob=(fbm(vec3(q*16.,3.))-.5)*.016;
  float r=length(q);if(r>1.)discard;
- vec3 col=colors[0];int layer=0;
- for(int i=0;i<5;i++){if(i<count&&r<=radii[i]){col=colors[i];layer=i;}}
- float line=0.;for(int i=1;i<5;i++){if(i<count)line=max(line,1.-smoothstep(.0,.006,abs(r-radii[i])));}
- col*=.82+.3*fbm(vec3(q*28.,float(layer)*7.));
- col*=hi<0.||int(hi)==layer?1.:.28;
- col=mix(col,vec3(.95),line*.55);
+ int layer=0;for(int i=1;i<5;i++){if(i<count&&r+(radii[i]<.97?wob:0.)<=radii[i])layer=i;}
+ vec3 col=colors[0];float k=0.,top=1.,bot=0.;
+ for(int i=0;i<5;i++){if(i==layer){col=colors[i];k=kind[i];top=radii[i];bot=i<4&&i+1<count?radii[i+1]:0.;}}
+ float depth=clamp((top-r)/max(top-bot,.001),0.,1.),ang=atan(q.y,q.x);
+ vec2 pol=vec2(ang*6.,r*30.);vec3 glow=vec3(0.);
+ if(k<.5){ // rock or ice crust: strata and fractured grains
+  float strata=fbm(vec3(ang*3.,r*190.,2.)),grain=fbm(vec3(q*95.,5.)),crack=1.-smoothstep(0.,.07,cells(q*42.));
+  col*=.62+.55*strata+.3*(grain-.5);col*=1.-.35*crack;
+ }else if(k<1.5){ // solid but slowly flowing mantle: convection plumes
+  float w=fbm(vec3(q*5.,time*.025));float plume=fbm(vec3(ang*7.+w*3.,r*5.-time*.06+w*2.,7.));
+  col*=.55+.85*plume;col+=vec3(.55,.2,.03)*pow(max(plume-.45,0.)*2.,2.)*(.4+depth);
+  col*=1.-.18*(1.-smoothstep(0.,.1,cells(q*19.+w)));col*=.85+.3*depth;
+ }else if(k<2.5){ // liquid: moving swirls
+  float a=ang+time*.09*(.4+depth);vec2 s=vec2(cos(a),sin(a))*r;
+  float w=fbm(vec3(s*9.,time*.12)),f=fbm(vec3(s*14.+w*4.,time*.08));float vein=pow(1.-abs(f*2.-1.),4.);
+  col*=.6+.6*w;glow=col*vein*.9+vec3(1.,.65,.2)*vein*.18;
+ }else if(k<3.5){ // solid metal or rock core: crystals, hottest at the centre
+  float c=cells(q*30.);col*=.75+.35*fbm(vec3(q*55.,9.))+.3*c;glow=vec3(1.,.85,.55)*pow(1.-r/max(top,.001),1.5)*.7;
+ }else if(k<4.5){ // gas envelope: soft bands
+  float b=fbm(vec3(r*26.,ang*1.5+time*.02,1.));col*=.7+.5*b+.15*depth;
+ }else{ // fusion core or radiative zone
+  float f=fbm(vec3(q*11.-normalize(q+.0001)*time*.12,time*.15));col*=.8+.5*f;glow=col*(1.-depth*.3)*.25*smoothstep(.5,0.,r);
+ }
+ // each layer is a ledge: shade just inside its upper edge
+ col*=1.-.38*(1.-smoothstep(0.,.07,depth))*step(.5,float(layer));
+ col+=glow;
+ float line=0.;for(int i=1;i<5;i++){if(i<count)line=max(line,1.-smoothstep(0.,.004,abs(r+(radii[i]<.97?wob:0.)-radii[i])));}
+ col=mix(col,col*1.9+.08,line*.6);
+ col*=.72+.28*smoothstep(0.,.22,abs(q.x)); // shadow in the corner of the cut
+ col+=vec3(.12)*smoothstep(.985,1.,r);
+ col*=hi<0.||int(hi)==layer?1.:.25;
  gl_FragColor=vec4(col,1.);
  #include <colorspace_fragment>
 }`;

@@ -26,6 +26,26 @@ async function fetchOnce(url, onBytes, signal) {
   } finally { clearTimeout(timer); signal?.removeEventListener('abort', abort); }
 }
 
+export const canStore = async () => !!(await cached());
+
+// download into the persistent cache without decoding; returns true if it was already saved
+export async function prefetch(file, { onBytes = () => {}, signal, size } = {}) {
+  const url = BASE + file, cache = await cached();
+  const hit = await cache?.match(url);
+  if (hit && (!size || (await hit.blob()).size === size)) { onBytes(size || 0); return true; }
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const blob = await fetchOnce(url, onBytes, signal);
+      await cache?.put(url, new Response(blob)).catch(e => console.warn('Could not save', file, e));
+      return false;
+    } catch (e) {
+      if (signal?.aborted || attempt >= 3) throw e;
+      onBytes(0);
+      await new Promise(r => setTimeout(r, 600 * attempt));
+    }
+  }
+}
+
 // returns a decoded ImageBitmap, already flipped for WebGL
 export async function loadImage(file, { onBytes = () => {}, signal, size, maxWidth } = {}) {
   const url = BASE + file, cache = await cached();

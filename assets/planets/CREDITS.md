@@ -27,3 +27,5 @@ Uranus and Neptune are only published at 2048 px: they are nearly featureless in
 
 If this site is ever used commercially, or if you want every file to carry a clear licence,
 replace the items in bold.
+
+Voyager data: NASA Science, Voyager mission pages (https://science.nasa.gov/mission/voyager/); sky positions from TheSkyLive and Wikipedia.

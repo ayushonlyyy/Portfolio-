@@ -4,7 +4,9 @@ import { jdFromDate, dateFromJd, JD_MIN, JD_MAX } from './physics.js';
 import { CONTENT, SOURCES } from './content.js';
 import { LAYERS } from './layers.js';
 import { checkDevice, MINIMUM, SUGGESTED } from './compat.js';
-import { loadImage } from './loader.js';
+import { loadImage, prefetch, canStore } from './loader.js';
+import { choose, save } from './quality.js';
+import { CRAFT, GOLDEN, craftDistance } from './voyager.js';
 import { createCompare } from './compare.js';
 
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -17,6 +19,21 @@ const frame = () => new Promise(r => requestAnimationFrame(() => r()));
 const SPEEDS = [['Real time', 1 / 86400], ['1 min/s', 1 / 1440], ['30 min/s', 1 / 48], ['1 hour/s', 1 / 24], ['1 day/s', 1], ['1 week/s', 7], ['1 month/s', 30.44], ['1 year/s', 365.25]];
 const HD = { earth: ['earth-hd', 'earth-normal-hd', 'earth-clouds-hd'], moon: ['moon-hd', 'moon-normal-hd'], mars: ['mars-hd', 'mars-normal-hd'], mercury: ['mercury-hd', 'mercury-normal-hd'] };
 for (const id of ['venus', 'jupiter', 'saturn', 'pluto', ...MOONS.map(m => m.id)]) HD[id] ||= [id + '-hd'];
+
+const craftById = Object.fromEntries(CRAFT.map(c => [c.id, c]));
+const ICONS = {
+  home: 'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10', reset: 'M4 4v6h6M5 10a8 8 0 1 1-1 5', compare: 'M5 21V9M12 21V3M19 21v-8',
+  tour: 'M7 4l13 8-13 8z', layers: 'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5', photo: 'M4 7h4l2-3h4l2 3h4v13H4zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
+  full: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5', close: 'M5 5l14 14M19 5L5 19', hide: 'M3 3l18 18M10.6 6.1A10 10 0 0 1 22 12a14 14 0 0 1-3 3.6M6.5 7.6A14 14 0 0 0 2 12s3.5 6 10 6a10 10 0 0 0 4-.8',
+  quality: 'M4 6h16M4 12h16M4 18h16M9 4v4M15 10v4M8 16v4',
+};
+// a button with a drawn icon and a plain-words label (the label hides on short screens)
+const tool = (icon, label, onclick, aria) => {
+  const b = btn('', onclick, 'x-tool', aria || label); b.title = aria || label;
+  b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[icon]}"/></svg>`; b.append(el('span', '', label));
+  return b;
+};
+const relabel = (b, label) => { b.querySelector('span').textContent = label; b.setAttribute('aria-label', label); b.title = label; };
 
 const CREDITS = [
   'Planet, Moon and star-field maps: Solar System Scope (CC BY 4.0), based on NASA data.',
@@ -31,6 +48,18 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
   document.body.append(root); document.body.style.overflow = 'hidden'; root.tabIndex = -1; root.focus();
   const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
   let renderer = null, world = null, closed = false, film = null, filmScene = null;
+  let q = choose(), lastTarget = start;
+
+  // close this view and open again (used when the picture quality changes)
+  function restart() {
+    const again = { start: lastTarget, onClose };
+    onClose = null; close(); openExplorer(again);
+  }
+  function check() {
+    let r = checkDevice(q.tier);
+    if (!r.ok && q.tier === 'hd' && q.choice === 'auto' && checkDevice('lite').ok) { q = { ...q, tier: 'lite' }; r = checkDevice('lite'); }
+    return r;
+  }
 
   function close() {
     if (closed) return; closed = true;
@@ -58,7 +87,8 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
     list('Minimum requirements', MINIMUM);
     s.append(el('h3', '', 'Suggested setup'), el('p', '', SUGGESTED));
     const row = el('div', 'x-actions');
-    row.append(btn('Check again', () => { const again = checkDevice(); if (again.ok) run(); else unsupported(again); }, 'primary'), btn('Back to portfolio', close));
+    row.append(btn('Check again', () => { const again = check(); if (again.ok) run(); else unsupported(again); }, 'primary'), btn('Back to portfolio', close));
+    if (q.tier === 'hd' && checkDevice('lite').ok) row.prepend(btn('Use Lite quality', () => { save('lite'); restart(); }, 'primary'));
     s.append(row); root.append(s); row.firstChild.focus();
   }
 
@@ -95,37 +125,47 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
         import('./world.js'),
       ]);
       if (closed) return;
-      // critical set: everything that is not a high-resolution detail map
-      const files = Object.keys(manifest).filter(f => !/-hd\./.test(f));
+      // HD downloads everything once and keeps it on the device; Lite takes only the standard maps
+      const lite = q.tier === 'lite';
+      const base = Object.keys(manifest).filter(f => !/-hd\./.test(f));
+      const sharp = lite || !(await canStore()) ? [] : Object.keys(manifest).filter(f => /-hd\./.test(f));
+      const files = [...base, ...sharp];
+      if (sharp.length) navigator.storage?.persist?.().catch(() => {});
       const total = files.reduce((n, f) => n + manifest[f], 0), got = {}, images = {};
-      let done = 0, failed = null;
+      let done = 0, stored = 0, failed = null;
       ui.step(1, `0 of ${files.length} files`);
-      const report = () => ui.progress(Object.values(got).reduce((a, b) => a + b, 0) / total * .9,
-        `${done} of ${files.length} files · ${(Object.values(got).reduce((a, b) => a + b, 0) / 1048576).toFixed(1)} of ${(total / 1048576).toFixed(1)} MB`);
+      const sum = () => Object.values(got).reduce((a, b) => a + b, 0);
+      const report = () => ui.progress(sum() / total * .9,
+        `${lite ? 'Lite' : 'HD'} quality · ${done} of ${files.length} files · ${(sum() / 1048576).toFixed(1)} of ${(total / 1048576).toFixed(1)} MB` +
+        (sharp.length ? (stored === done && done ? ' · already saved on this device' : ' · saved after the first time') : ''));
       const queue = [...files];
       await Promise.all(Array.from({ length: 4 }, async () => {
         while (queue.length && !failed && !closed) {
-          const f = queue.shift();
+          const f = queue.shift(), opts = { signal, size: manifest[f], onBytes: n => { got[f] = n; report(); } };
           try {
-            images[f.replace(/\.\w+$/, '')] = await loadImage(f, { signal, size: manifest[f], onBytes: n => { got[f] = n; report(); } });
+            if (/-hd\./.test(f)) { if (await prefetch(f, opts)) stored++; }
+            else { images[f.replace(/\.\w+$/, '')] = await loadImage(f, opts); stored++; }
             got[f] = manifest[f]; done++; report();
           } catch (e) { failed ||= new Error(`Could not load ${f}: ${e.message || e}. Check your connection and retry.`); }
         }
       }));
       if (closed) return;
       if (failed) throw failed;
+      // film pictures and sounds: the service worker keeps them; a miss here is not fatal
+      if (!lite) await Promise.all(['assets/space/rock1.jpg', ...['clouds.webp', 'inside.jpg', 'fireball.jpg', 'spark.webp'].map(n => 'assets/skins/' + n),
+        'assets/sfx/approach.mp3', 'assets/sfx/blast.mp3'].map(u => fetch(u, { signal }).then(r => r.blob()).catch(() => {})));
 
       ui.step(2, 'Sending textures to the graphics card'); await frame();
       renderer?.dispose();
-      renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      renderer = new T.WebGLRenderer({ antialias: !lite, powerPreference: 'high-performance' });
       const small = Math.min(screen.width, screen.height) < 600;
-      renderer.setPixelRatio(Math.min(devicePixelRatio || 1, small ? 2.5 : 2));
+      renderer.setPixelRatio(Math.min(devicePixelRatio || 1, lite ? 1.25 : small ? 1.75 : 2));
       renderer.domElement.className = 'x-canvas';
       renderer.domElement.addEventListener('webglcontextlost', e => { if (closed) return; e.preventDefault(); renderer.setAnimationLoop(null);
         loadingScreen().fail('The graphics driver reset the 3D view, usually because memory ran low. Retry to rebuild it.'); }, { signal });
       ui.step(3, `${ALL.length} bodies`); await frame();
       world?.dispose();
-      world = createWorld(T, renderer, images);
+      world = createWorld(T, renderer, images, { lite });
       ui.progress(.92); ui.step(4, 'Kepler orbits for today’s date'); await frame();
       const jd = clamp(jdFromDate(new Date()), JD_MIN, JD_MAX);
       world.init(jd);
@@ -154,7 +194,7 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
     const time = { jd: jd0, speed: 4, dir: 1, playing: !calm, chosen: false };
     const cam = { az: .5, el: .42, k: 1, target: 'sun', mode: 'system' }; // k = zoom multiplier
     let flight = null, settle = null, clock = 0, last = performance.now(), intro = null, panelTab = 'overview', tour = null, hdId = null, hdJob = null, hdFailed = null, idle = 0;
-    const toggles = { labels: true, orbits: true, belts: true, comets: true, fill: false, field: false, euv: false, radar: false };
+    const toggles = { labels: true, orbits: true, belts: true, comets: true, craft: true, fill: false, field: false, euv: false, radar: false };
 
     const hud = el('div', 'x-hud'), labelLayer = el('div', 'x-labels');
     root.append(canvas, labelLayer, hud);
@@ -165,16 +205,34 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
     title.append(kicker, name);
     const tools = el('div', 'x-tools');
     const scaleSel = el('select'); scaleSel.setAttribute('aria-label', 'Visual scale');
-    for (const [v, l] of [['explorer', 'Explorer scale'], ['distance', 'True distances'], ['true', 'True scale']]) scaleSel.append(Object.assign(el('option', '', l), { value: v }));
-    const bHome = btn('System', () => goHome(), '', 'Return to the whole Solar System');
-    const bReset = btn('Reset view', () => resetView());
-    const bCompare = btn('Compare', () => openCompare());
-    const bTour = btn('Tour', () => tour ? endTour() : startTour());
-    const bView = btn('View', () => { menu.hidden = !menu.hidden; bView.setAttribute('aria-expanded', !menu.hidden); });
-    const bFull = btn('⛶', () => document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen?.().catch(() => {}), 'icon', 'Full screen');
+    for (const [v, l] of [['explorer', 'Easy view (compressed)'], ['distance', 'Real distances'], ['true', 'Real size + distance']]) scaleSel.append(Object.assign(el('option', '', l), { value: v }));
+    const bHome = tool('home', 'All planets', () => goHome(), 'Return to the whole Solar System');
+    const bReset = tool('reset', 'Reset camera', () => resetView());
+    const bCompare = tool('compare', 'Compare', () => openCompare());
+    const bTour = tool('tour', 'Guided tour', () => tour ? endTour() : startTour());
+    const bView = tool('layers', 'Show / hide', () => { menu.hidden = !menu.hidden; bView.setAttribute('aria-expanded', !menu.hidden); });
+    const bQuality = tool('quality', q.tier === 'hd' ? 'HD quality' : 'Lite quality', () => openSheet('Picture quality', s => {
+      s.append(el('p', '', `Now: ${q.tier === 'hd' ? 'HD' : 'Lite'}${q.choice === 'auto' ? ' (chosen automatically for this device)' : ''}. Changing it reloads the explorer.`));
+      const row_ = el('div', 'x-actions');
+      for (const [v, l] of [['auto', 'Automatic'], ['hd', 'HD'], ['lite', 'Lite']]) row_.append(btn(l, () => { save(v); restart(); }, v === q.choice ? 'primary' : ''));
+      s.append(row_, el('p', 'x-note', 'HD: sharpest maps. About 70 MB is downloaded once and kept on this device. Lite: standard maps (about 7 MB), fewer particles and lighter drawing, for older phones. In both, the drawing resolution adjusts itself to keep movement smooth.'));
+    }));
+    const bPhoto = tool('photo', 'Take photo', () => photo());
+    const bHide = tool('hide', 'Hide controls', () => { root.classList.add('clean'); bShow.focus(); });
+    const bFull = tool('full', 'Full screen', () => document.fullscreenElement ? document.exitFullscreen()
+      : root.requestFullscreen?.().then(() => screen.orientation?.lock?.('landscape').catch(() => {})).catch(() => {}));
     if (!root.requestFullscreen) bFull.hidden = true; // the explorer already fills the window
-    const bClose = btn('✕', close, 'icon', 'Close explorer and return to portfolio');
-    tools.append(scaleSel, bHome, bReset, bCompare, bTour, bView, bFull, bClose);
+    const bClose = tool('close', 'Exit', close, 'Close explorer and return to portfolio');
+    const bShow = btn('Show controls', () => root.classList.remove('clean'), 'x-show');
+    tools.append(scaleSel, bHome, bReset, bCompare, bTour, bView, bQuality, bPhoto, bHide, bFull, bClose);
+    function photo() {
+      world.scene.updateMatrixWorld(); renderer.render(world.scene, world.camera);
+      renderer.domElement.toBlob(blob => {
+        if (!blob || closed) return toast('The photo could not be made on this device.');
+        const a = el('a'); a.href = URL.createObjectURL(blob); a.download = `solar-system-${cam.mode === 'system' ? 'overview' : cam.target}.png`; a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 30000); toast('Photo saved to your downloads.');
+      }, 'image/png');
+    }
     top.append(title, tools);
     const scaleNote = el('p', 'x-scalenote');
 
@@ -186,17 +244,18 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
     check('Labels', 'labels'); check('Orbit paths', 'orbits', () => world.flags.orbits = toggles.orbits);
     check('Asteroid and Kuiper belts', 'belts', () => world.flags.belts = toggles.belts);
     check('Comets', 'comets', () => world.flags.comets = toggles.comets);
+    check('Voyager spacecraft', 'craft', () => world.flags.craft = toggles.craft);
     check('Study light (show night sides)', 'fill', () => world.setFill(toggles.fill ? .55 : 0));
     const creditsBtn = btn('Sources and credits', () => openSheet('Sources and credits', s => {
       for (const t of CREDITS) s.append(el('p', '', t));
       for (const [label, url] of SOURCES) { const a = el('a', '', label); a.href = url; a.target = '_blank'; a.rel = 'noopener'; const p = el('p'); p.append(a); s.append(p); }
-      s.append(el('p', 'x-note', 'Planet positions use JPL’s approximate elements (1800–2050). Moon phases other than Earth’s, belt particles, comet tails and all solar activity are illustrative. Sunlight is not dimmed with distance, so outer worlds stay visible.'));
+      s.append(el('p', 'x-note', 'Planet positions use JPL’s approximate elements (1800–2050). Moon phases other than Earth’s, belt particles, comet tails and all solar activity are illustrative. Sunlight is not dimmed with distance, so outer worlds stay visible. Voyager flyby dates and distances are from NASA/JPL-based sources; their paths between flybys are approximate and the models are simplified.'));
     }));
     menu.append(creditsBtn);
 
     // destinations
     const rail = el('div', 'x-rail'); rail.setAttribute('role', 'navigation'); rail.setAttribute('aria-label', 'Destinations');
-    const chips = BODIES.map(b => { const c = btn(b.name, () => { endTour(); select(b.id); }); c.dataset.id = b.id; rail.append(c); return c; });
+    const chips = [...BODIES, ...CRAFT].map(b => { const c = btn(b.name, () => { endTour(); select(b.id); }); c.dataset.id = b.id; rail.append(c); return c; });
 
     // time
     const bar = el('div', 'x-time');
@@ -207,22 +266,23 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
     speed.onchange = () => { time.speed = +speed.value; time.chosen = true; time.playing = true; syncTime(); };
     const date = el('input'); Object.assign(date, { type: 'date', min: '1800-01-01', max: '2050-12-31' }); date.setAttribute('aria-label', 'Simulation date');
     date.onchange = () => { const d = new Date(date.value + 'T12:00:00Z'); if (!isNaN(d)) { time.jd = clamp(jdFromDate(d), JD_MIN, JD_MAX); shownDay = null; } };
-    const bNow = btn('Now', () => { time.jd = clamp(jdFromDate(new Date()), JD_MIN, JD_MAX); time.speed = 0; time.dir = 1; time.playing = true; time.chosen = true; syncTime(); });
+    const bNow = btn('Today', () => { time.jd = clamp(jdFromDate(new Date()), JD_MIN, JD_MAX); time.speed = 0; time.dir = 1; time.playing = true; time.chosen = true; syncTime(); });
     const stamp = el('output', 'x-stamp');
     bar.append(bDir, bPlay, speed, date, bNow, stamp);
     let shownDay = null;
     function syncTime() {
-      bPlay.textContent = time.playing ? 'Pause' : 'Play';
-      bDir.textContent = time.dir > 0 ? 'Forward ▸' : '◂ Backward'; bDir.setAttribute('aria-label', 'Time direction: ' + (time.dir > 0 ? 'forward' : 'backward'));
+      bPlay.textContent = time.playing ? '❚❚ Pause' : '▶ Play';
+      bDir.textContent = time.dir > 0 ? 'Time: forward ▸▸' : '◂◂ Time: backward'; bDir.setAttribute('aria-label', 'Time direction: ' + (time.dir > 0 ? 'forward' : 'backward'));
       speed.value = time.speed;
     }
 
     const caption = el('div', 'x-caption'); caption.setAttribute('aria-live', 'polite'); caption.hidden = true;
     const status = el('div', 'x-status'); status.setAttribute('role', 'status'); status.hidden = true;
-    const panel = el('div', 'x-panel'); panel.hidden = true; panel.setAttribute('role', 'complementary'); panel.setAttribute('aria-label', 'Details');
+    const panel = el('div', 'x-panel'); panel.hidden = true; if (matchMedia('(max-height:520px)').matches) panel.classList.add('min'); panel.setAttribute('role', 'complementary'); panel.setAttribute('aria-label', 'Details');
     const sheet = el('div', 'x-sheet'); sheet.hidden = true;
     const hint = el('p', 'x-hint', matchMedia('(pointer:coarse)').matches ? 'Drag to look around · pinch to zoom · tap a world' : 'Drag to rotate · scroll to zoom · click a world · arrows, +/−, space');
     hud.append(top, scaleNote, menu, panel, caption, status, hint, rail, bar, sheet);
+    root.append(bShow);
 
     let noteTimer = 0;
     function toast(text, action, ms = 5000) {
@@ -252,10 +312,10 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
     }
 
     function select(id, { quiet } = {}) {
-      if (!byId[id]) return;
-      endFilmIfAny(); skipIntro(); closeSheet();
+      if (!byId[id] && !craftById[id]) return;
+      lastTarget = id; endFilmIfAny(); skipIntro(); closeSheet();
       if (world.cut) world.setCut(null, false);
-      const b = byId[id];
+      const b = byId[id] || craftById[id];
       // worlds too far to see in the overview get a gentler time step when visited
       if (!time.chosen) { time.speed = 2; syncTime(); }
       const APPROACH = { earth: { az: 1.15, el: .12, text: 'Approaching Earth: an ocean world under moving cloud, with its Moon beyond.' },
@@ -273,7 +333,7 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
       say(tour || quiet ? null : APPROACH?.text, 7);
       chips.forEach(c => c.setAttribute('aria-current', c.dataset.id === id || c.dataset.id === b.parent));
       rail.querySelector('[aria-current=true]')?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: calm ? 'auto' : 'smooth' });
-      kicker.textContent = b.parent ? `Moon of ${byId[b.parent].name}` : b.kind === 'dwarf' ? 'Dwarf planet' : b.kind === 'star' ? 'Our star' : 'Planet';
+      kicker.textContent = b.kind === 'craft' ? 'Spacecraft' : b.parent ? `Moon of ${byId[b.parent].name}` : b.kind === 'dwarf' ? 'Dwarf planet' : b.kind === 'star' ? 'Our star' : 'Planet';
       name.textContent = b.name;
       panelTab = 'overview'; renderPanel(id);
       hdFailed = null;
@@ -281,6 +341,7 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
       idle = 0;
     }
     function goHome() {
+      lastTarget = null;
       endFilmIfAny(); endTour(); skipIntro(); closeSheet(); if (world.cut) world.setCut(null, false); dropDetail();
       flyTo('sun', 'system', { el: .5 }); panel.hidden = true; kicker.textContent = 'Sol system'; name.textContent = 'Overview';
       chips.forEach(c => c.setAttribute('aria-current', false)); say(null);
@@ -293,7 +354,7 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
     // ---------- high-resolution surface for the world in view ----------
     function dropDetail() { hdJob?.abort(); hdJob = null; if (hdId) world.restore(hdId); hdId = null; }
     async function loadDetail(id) {
-      if (hdId === id || hdFailed === id || !HD[id] || (id === 'venus' && toggles.radar)) return;
+      if (q.tier === 'lite' || hdId === id || hdFailed === id || !HD[id] || (id === 'venus' && toggles.radar)) return;
       dropDetail(); hdId = id;
       const job = hdJob = new AbortController(); signal.addEventListener('abort', () => job.abort(), { once: true });
       const files = HD[id].map(n => n + '.webp').filter(f => manifest[f]);
@@ -324,7 +385,37 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
     const row = (dl, k, v) => { if (v == null) return; const d = el('div'); d.append(el('dt', '', k), el('dd', '', v)); dl.append(d); };
     const section = (parent, s) => { parent.append(el('h4', '', s.title)); s.paras.forEach(p => parent.append(el('p', '', p))); };
     const hours = h => h < 48 ? `${fmt(h, 1)} hours` : `${fmt(h / 24, 1)} Earth days`;
+    function renderCraft(id) {
+      const c = craftById[id];
+      panel.hidden = false; panel.textContent = ''; panel.dataset.body = id;
+      const head = el('div', 'x-phead');
+      const collapse = btn(panel.classList.contains('min') ? '▴' : '▾', () => { const min = panel.classList.toggle('min'); collapse.textContent = min ? '▴' : '▾'; }, 'icon', 'Collapse details');
+      head.append(el('div'), collapse); head.firstChild.append(el('h3', '', c.name), el('p', 'x-tag', 'NASA spacecraft, launched 1977'));
+      const tabs = [['overview', 'Overview'], ['journey', 'Journey'], ['record', 'Golden Record']];
+      if (!tabs.some(t => t[0] === panelTab)) panelTab = 'overview';
+      const nav = el('div', 'x-tabs'); nav.setAttribute('role', 'tablist');
+      for (const [key, label] of tabs) { const t = btn(label, () => { panelTab = key; renderCraft(id); }); t.setAttribute('role', 'tab'); t.setAttribute('aria-selected', key === panelTab); nav.append(t); }
+      const body = el('div', 'x-pbody'); panel.append(head, nav, body);
+      if (panelTab === 'overview') {
+        const r = craftDistance(c, time.jd), launched = time.jd >= c.nodes[0][0];
+        body.append(el('p', 'x-lead', c.line));
+        if (!launched) body.append(el('p', 'x-note', 'The date on screen is before launch, so the spacecraft is not shown. Press “Today”.'));
+        const dl = el('dl');
+        if (launched && time.jd >= c.from[0]) { row(dl, 'Distance from Sun (date shown)', `≈ ${fmt(r, 1)} au (${fmt(r * .1496, 1)} billion km)`); row(dl, 'Sunlight takes', `≈ ${fmt(r * 8.317 / 60, 1)} hours to reach it`); }
+        row(dl, 'Speed relative to the Sun', `about ${c.speed} km/s`); row(dl, 'Instruments still working', c.working); body.append(dl);
+        body.append(el('p', 'x-note', 'Flyby dates and recent distances are from NASA/JPL-based sources; the drawn path between them is approximate. The model is simplified and hugely enlarged. Status as of December 2026.'));
+        const actions = el('div', 'x-actions');
+        actions.append(btn('See how far it has gone', () => { const p = world.bodies[id].pos.length(); goHome(); cam.k = clamp(p * 2.4 / overviewDist(), .04, 7); if (flight) flight.el1 = 1.05; else cam.el = 1.05; }, 'primary'));
+        body.append(actions);
+      } else if (panelTab === 'journey') {
+        for (const [when, what] of c.history) { const m = el('div', 'x-mission'); m.append(el('b', '', when), el('p', '', what)); body.append(m); }
+      } else {
+        GOLDEN.forEach(t => body.append(el('p', '', t)));
+        const a = el('a', '', 'See the record’s contents on NASA’s site'); a.href = 'https://science.nasa.gov/mission/voyager/golden-record-contents/'; a.target = '_blank'; a.rel = 'noopener'; body.append(a);
+      }
+    }
     function renderPanel(id) {
+      if (craftById[id]) return renderCraft(id);
       const b = byId[id], c = CONTENT[id];
       panel.hidden = false; panel.textContent = ''; panel.dataset.body = id;
       const head = el('div', 'x-phead');
@@ -382,7 +473,7 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
           body.append(el('p', 'x-note', 'Artistic visualization: sizes are enlarged and time is compressed.'));
         }
         if (id === 'earth') actions.append(btn(toggles.field ? 'Hide magnetic field' : 'Show magnetic field', () => { toggles.field = !toggles.field; world.field.visible = toggles.field; if (toggles.field) cam.k = Math.max(cam.k, 2.4); renderPanel(id); }, 'primary'),
-          btn('Comet impact film (fiction)', () => playFilm()));
+          btn('Asteroid impact film (fiction)', () => playFilm()));
         if (id === 'venus') {
           const bars = el('div', 'x-compbars');
           for (const [n, sun_, t] of [['Mercury', 100, 167], ['Venus', 28, 464], ['Earth', 15, 15]]) { const r = el('div'), i = el('i'); i.style.width = sun_ + '%'; r.append(el('span', '', `${n}: sunlight`), i, el('em', '', `${t} °C mean`)); bars.append(r); }
@@ -484,8 +575,8 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
       select(id, { quiet: true }); panelTab = tab; renderPanel(id); panel.classList.add('min');
       say(text, 1e9); tCount.textContent = `${i + 1} / ${TOUR.length}`; speak();
     }
-    function startTour() { skipIntro(); tour = { i: 0, t: 0 }; tourBar.hidden = false; root.classList.add('touring'); bTour.textContent = 'End tour'; stepTour(0); }
-    function endTour() { if (!tour) return; tour = null; tourBar.hidden = true; root.classList.remove('touring'); bTour.textContent = 'Tour'; panel.classList.remove('min'); say(null); try { speechSynthesis.cancel(); } catch {} }
+    function startTour() { skipIntro(); tour = { i: 0, t: 0 }; tourBar.hidden = false; root.classList.add('touring'); relabel(bTour, 'End tour'); stepTour(0); }
+    function endTour() { if (!tour) return; tour = null; tourBar.hidden = true; root.classList.remove('touring'); relabel(bTour, 'Guided tour'); panel.classList.remove('min'); say(null); try { speechSynthesis.cancel(); } catch {} }
 
     // ---------- comparisons and sheets ----------
     let compare = null;
@@ -497,7 +588,7 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
     function closeSheet() { sheet.hidden = true; sheet.textContent = ''; compare = null; }
     function openCompare(tab) { endTour(); skipIntro(); openSheet('Compare worlds', inner => { compare = createCompare(inner, { getJd: () => time.jd, fly: id => select(id) }); compare.show(tab); }, 'wide'); }
 
-    // ---------- comet impact film ----------
+    // ---------- asteroid impact film ----------
     async function playFilm() {
       try {
         toast('Preparing the film…', null, 0);
@@ -534,7 +625,7 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
     function endFilmIfAny() { if (film?.playing) film.finish(); }
 
     // ---------- labels ----------
-    const labels = [...ALL, ...COMETS.map(c => ({ id: c.id, name: c.name.split('/')[1], comet: c }))].map(b => {
+    const labels = [...ALL, ...CRAFT, ...COMETS.map(c => ({ id: c.id, name: c.name.split('/')[1], comet: c }))].map(b => {
       const n = btn(b.name, () => { if (b.comet) toast(`${b.comet.name}. ${b.comet.note}`, null, 7000); else { endTour(); select(b.id); } }, 'x-label' + (b.parent ? ' moon' : b.comet ? ' comet' : ''));
       labelLayer.append(n); return { b, n };
     });
@@ -585,7 +676,7 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
       if (e.type === 'pointerup' && pointers.size === 1 && moved < 8 && !film?.playing) {
         const box = canvas.getBoundingClientRect(), f = world.camera.projectionMatrix.elements[5] * box.height / 2;
         let best = Infinity, hit = null;
-        for (const b of ALL) {
+        for (const b of [...ALL, ...CRAFT]) {
           const o = world.bodies[b.id]; if (!o.group.visible) continue;
           const p = o.pos.clone().sub(currentOrigin), d = p.distanceTo(world.camera.position); p.project(world.camera);
           if (p.z > 1) continue;
@@ -612,9 +703,9 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
     scaleSel.onchange = () => {
       world.setMode(scaleSel.value, time.jd); world.update(time.jd, currentOrigin, 0, clock, cam.target);
       currentOrigin.copy(world.bodies[cam.target].pos); flight = null; cam.k = 1; currentDist = distance();
-      scaleNote.textContent = { explorer: 'Explorer scale: sizes and distances compressed. Not to scale.', distance: 'Distances to scale. Worlds greatly enlarged.', true: 'True scale: worlds are tiny. Use names or labels to travel.' }[scaleSel.value];
+      scaleNote.textContent = { explorer: 'Easy view: sizes and distances compressed. Not to scale.', distance: 'Distances to scale. Worlds greatly enlarged.', true: 'True scale: worlds are tiny. Use names or labels to travel.' }[scaleSel.value];
     };
-    scaleNote.textContent = 'Explorer scale: sizes and distances compressed. Not to scale.';
+    scaleNote.textContent = 'Easy view: sizes and distances compressed. Not to scale.';
 
     // ---------- loop ----------
     const currentOrigin = new T.Vector3(); let currentDist = overviewDist(), sizeKey = '', offset = 0, tick = 0;
@@ -634,9 +725,23 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
       if (film) { film.camera.aspect = w / h; film.camera.updateProjectionMatrix(); }
     }
 
+    // keep motion smooth: draw fewer pixels when frames arrive late, sharpen again when there is room
+    const topRatio = renderer.getPixelRatio(), lowRatio = Math.min(topRatio, q.tier === 'lite' ? .75 : 1);
+    let frames = 0, spent = 0, fast = 0;
+    function smooth(raw) {
+      if (clock < 4 || raw > .5) return;
+      frames++; spent += raw;
+      if (frames < 40) return;
+      const avg = spent / frames, now_ = renderer.getPixelRatio(); frames = spent = 0;
+      fast = avg < 1 / 55 ? fast + 1 : 0;
+      const next = avg > 1 / 40 ? Math.max(lowRatio, now_ * .85) : fast > 3 ? Math.min(topRatio, now_ * 1.1) : now_;
+      if (next !== now_) { renderer.setPixelRatio(next); sizeKey = ''; fast = 0; }
+    }
+
     function loop(now) {
-      const dt = Math.min((now - last) / 1000, .05); last = now; clock += dt;
+      const raw = (now - last) / 1000, dt = Math.min(raw, .05); last = now; clock += dt;
       if (document.hidden) return;
+      smooth(raw);
       resize();
       if (film?.playing) { film.update(dt); renderer.render(film.scene, film.camera); return; }
       film?.update(dt);
@@ -693,7 +798,7 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
         loading.classList.add('out'); setTimeout(() => loading.remove(), 900);
         currentOrigin.set(0, 0, 0);
         renderer.setAnimationLoop(loop);
-        if (start && byId[start]) select(start);
+        if (start && (byId[start] || craftById[start])) select(start);
         else if (wantFilm) { select('earth', { quiet: true }); playFilm(); }
         else if (!calm) { intro = { t: 0 }; root.classList.add('intro'); hud.append(skipBtn); skipBtn.focus({ preventScroll: true }); }
         root.dataset.ready = 'true';
@@ -703,7 +808,7 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
     };
   }
 
-  const check = checkDevice();
-  if (check.ok) run(); else unsupported(check);
+  const first = check();
+  if (first.ok) run(); else unsupported(first);
   return { close, root };
 }
