@@ -19,7 +19,7 @@ const NOISE = `float h(vec3 x){return fract(sin(dot(x,vec3(12.9898,78.233,37.719
                mix(mix(h(i+vec3(0,0,1)),h(i+vec3(1,0,1)),f.x),mix(h(i+vec3(0,1,1)),h(i+vec3(1)),f.x),f.y),f.z);}
   float fbm(vec3 x){return n3(x)*.55+n3(x*2.3)*.3+n3(x*5.1)*.15;}`;
 
-export function createImpact(T, { scene, cam, earth, glowMap, rockMap, manager, when, wrap, onStart, onEnd }) {
+export function createImpact(T, { scene, cam, earth, glowMap, rockMap, manager, when, wrap, onStart, onEnd, signal }) {
   const V = () => new T.Vector3(), R = earth.rad;
   const clamp = x => Math.min(1, Math.max(0, x)), ease = x => { x = clamp(x); return x * x * (3 - 2 * x); };
   const rand = () => V().set(Math.random() - .5, Math.random() - .5, Math.random() - .5);
@@ -325,10 +325,12 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, manager, 
   };
   ui.querySelector('.cine-skip').onclick = finish;
   heal.onclick = beginRebuild;
-  addEventListener('keydown', e => { if (e.key === 'Escape') finish(); });
+  addEventListener('keydown', e => { if (e.key === 'Escape') finish(); }, { signal });
 
   return {
     get playing() { return time >= 0; },
+    finish() { if (time >= 0) finish(); },
+    destroy() { if (time >= 0) finish(); hush(); audio?.close().catch(() => {}); audio = null; },
     orbit(dx, dy) { userYaw -= dx * .006; userPitch = Math.min(.9, Math.max(-.9, userPitch - dy * .004)); },
     play() {
       if (time >= 0) return;
