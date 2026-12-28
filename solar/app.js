@@ -405,7 +405,7 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
         row(dl, 'Speed relative to the Sun', `about ${c.speed} km/s`); row(dl, 'Instruments still working', c.working); body.append(dl);
         body.append(el('p', 'x-note', 'Flyby dates and recent distances are from NASA/JPL-based sources; the drawn path between them is approximate. The model is simplified and hugely enlarged. Status as of December 2026.'));
         const actions = el('div', 'x-actions');
-        actions.append(btn('See how far it has gone', () => { const p = world.bodies[id].pos.length(); goHome(); cam.k = clamp(p * 2.4 / overviewDist(), .04, 7); if (flight) flight.el1 = 1.05; else cam.el = 1.05; }, 'primary'));
+        actions.append(btn('See how far it has gone', () => { const p = world.bodies[id].pos.length(); goHome(); cam.k = clamp(p * 3.3 / overviewDist(), .04, 7); if (flight) flight.el1 = 1.05; else cam.el = 1.05; }, 'primary'));
         body.append(actions);
       } else if (panelTab === 'journey') {
         for (const [when, what] of c.history) { const m = el('div', 'x-mission'); m.append(el('b', '', when), el('p', '', what)); body.append(m); }
