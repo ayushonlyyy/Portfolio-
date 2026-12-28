@@ -7,5 +7,10 @@
   Cache-Control: public, max-age=86400
 /img/*
   Cache-Control: public, max-age=86400
+# code is checked with the server on every visit, so updates show at once
 /solar/*
-  Cache-Control: public, max-age=3600
+  Cache-Control: no-cache
+/solar.js
+  Cache-Control: no-cache
+/impact.js
+  Cache-Control: no-cache
