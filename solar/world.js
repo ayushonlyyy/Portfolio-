@@ -1,5 +1,6 @@
 // Builds and animates the 3D scene. Positions are kept in JS doubles and drawn relative to the
 // camera's target (floating origin), so true-scale views stay steady.
+import { addAurora } from './aurora.js';
 import { ALL, BODIES, MOONS, COMETS, byId, AU } from './data.js';
 import { planetPosition, cometPosition, orientation, moonEcliptic, elements, orbitPoint, J2000 } from './physics.js';
 import { BODY_VERT, BODY_FRAG, AIR_VERT, AIR_FRAG, RING_VERT, RING_FRAG, BELT_VERT, BELT_FRAG, CUT_VERT, CUT_FRAG } from './shaders.js';
@@ -100,6 +101,7 @@ export function createWorld(T, renderer, images, { lite = false } = {}) {
       o.airTop = top; group.add(o.air);
     }
     if (b.id === 'earth') {
+      addAurora(T, mesh);
       o.clouds = new T.Mesh(sphere, material(b, { map: { value: tex['earth-clouds'] }, cloudShift: uniforms.cloudShift }, { CLOUDS: '' }));
       o.clouds.material.uniforms.center = mat.uniforms.center; o.clouds.material.transparent = true; o.clouds.material.depthWrite = false;
       o.clouds.renderOrder = 1; o.air.renderOrder = 2; spin.add(o.clouds);

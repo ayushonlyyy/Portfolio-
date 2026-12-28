@@ -12,10 +12,17 @@ export function createSun(T, keep) {
   const spots = regions.map((r, i) => r.clone().multiplyScalar(.035 + .028 * ((i * 37) % 5) / 4));
 
   const group = new T.Group(), spin = new T.Group(); group.add(spin);
-  const uniforms = { time: { value: 0 }, euv: { value: 0 }, cut: { value: 0 }, cutA: { value: V() }, cutB: { value: V() },
+  const uniforms = { time: { value: 0 }, euv: { value: 0 }, aia: { value: null }, cut: { value: 0 }, cutA: { value: V() }, cutB: { value: V() },
     flare: { value: 0 }, flareDir: { value: regions[0].clone() }, spots: { value: spots } };
   const mesh = new T.Mesh(keep(new T.SphereGeometry(1, 192, 128)), keep(new T.ShaderMaterial({ vertexShader: SUN_VERT, fragmentShader: SUN_FRAG, uniforms })));
   spin.add(mesh);
+  const maps = {};
+  uniforms.setView = n => {
+    uniforms.euv.value = n; if (!n) return;
+    const w = [193, 171, 304][n - 1];
+    uniforms.aia.value = maps[w] ||= keep(new T.TextureLoader().load(`assets/sun/aia${w}.jpg`, t => { t.needsUpdate = true; }));
+    uniforms.aia.value.colorSpace = T.SRGBColorSpace;
+  };
 
   const corona = new T.Mesh(keep(new T.PlaneGeometry(2, 2)), keep(new T.ShaderMaterial({ vertexShader: CORONA_VERT, fragmentShader: CORONA_FRAG,
     transparent: true, depthWrite: false, blending: T.AdditiveBlending,
@@ -44,7 +51,7 @@ export function createSun(T, keep) {
     }
     spin.add(g); return g;
   }
-  const loops = regions.map((r, i) => arch(r, .12 + rnd() * .08, .045 + rnd() * .05, 14, .0016, .75, [1, .42, .14], rnd() * 3));
+  const loops = regions.flatMap(r => Array.from({ length: 4 }, (_, k) => arch(r, .09 + k * .014 + rnd() * .05, .03 + k * .012 + rnd() * .03, 14, .001, .6, [1, .42, .14], rnd() * 3)));
   // large quiescent prominences
   const proms = [[34, 120, .5, .2], [-42, 300, .36, .15], [8, 250, .22, .11]].map(([la, lo, span, h], i) =>
     arch(onSphere(la * D, lo * D), span, h, 26, .0024, .5, [.95, .2, .1], i));
@@ -73,7 +80,7 @@ export function createSun(T, keep) {
   function eject(region) {
     const k = region ?? Math.floor(Math.random() * regions.length);
     cmeDir.copy(regions[k]); cmeU.crossVectors(cmeDir, V(0, 1, 0)).normalize(); cmeW.crossVectors(cmeDir, cmeU);
-    cmeT = 0; flare(k); events.forEach(f => f('cme', k));
+    cmeT = 0; flare(k); dispatchEvent(new Event('solar-cme')); events.forEach(f => f('cme', k));
   }
 
   function update(dt, time, R, camera) {

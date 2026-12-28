@@ -1,5 +1,6 @@
 // Voyager 1 and 2. Flyby dates and today's distance and direction are from NASA/JPL-based sources;
-// the path between those points is an approximation, and the models are simplified and greatly enlarged.
+// the path between those points is an approximation, and the NASA model is greatly enlarged.
+import { loadGLB } from './glb.js';
 import { planetPosition, jdFromDate, eqToScene } from './physics.js';
 
 const D = Math.PI / 180, AU_YEAR = 365.25;
@@ -90,5 +91,12 @@ export function craftModel(T, keep) {
   for (const y of [.26, .02]) { const c = add(new T.CylinderGeometry(.055, .055, .24, 12), dark, 1.6, y, 0); c.rotation.z = Math.PI / 2; }
   for (let i = 0; i < 16; i++) { const a = [-.2 - i * .2, -.06, -.2 - i * .1], b = [-.4 - i * .2, -.06, -.3 - i * .1]; rod(a, b, .008); rod(a, [a[0] - .1, .05, a[2] - .05], .005); }
   rod([0, -.1, -.3], [1.9, -.9, -1.1], .007); rod([0, -.1, -.3], [-.4, -.9, -2], .007);
+  // swap in the NASA model, fitted to the same size; the simple shapes stay only if it cannot load
+  const size = o => new T.Box3().setFromObject(o).getSize(new T.Vector3()), target = Math.max(...size(g).toArray());
+  loadGLB(T, 'assets/space/voyager.glb', keep).then(model => {
+    const box = new T.Box3().setFromObject(model), fit = target / Math.max(...size(model).toArray());
+    model.scale.setScalar(fit); model.position.copy(box.getCenter(new T.Vector3())).multiplyScalar(-fit);
+    g.clear(); g.add(model);
+  }).catch(e => console.warn('Voyager model not loaded', e));
   return g;
 }

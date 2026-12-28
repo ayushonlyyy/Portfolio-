@@ -131,7 +131,7 @@ void main(){
 
 export const SUN_VERT = `varying vec3 vO,vN,vW;void main(){vO=normalize(position);vN=normalize(mat3(modelMatrix)*normal);vec4 w=modelMatrix*vec4(position,1.);vW=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`;
 export const SUN_FRAG = `
-uniform float time,euv,cut,flare;uniform vec3 flareDir,cutA,cutB,spots[6];
+uniform float time,euv,cut,flare;uniform sampler2D aia;uniform vec3 flareDir,cutA,cutB,spots[6];
 varying vec3 vO,vN,vW;
 ${NOISE}
 // cellular pattern: bright cell centres, dark lanes (granulation)
@@ -163,12 +163,8 @@ void main(){
  vec3 col=mix(deep,mid,smoothstep(.45,.95,heat*limbD));col=mix(col,hot,smoothstep(.9,1.28,heat*limbD));
  col*=limbD*(.35+.65*umbra)*(umbra*.5+.5);
  col+=vec3(1.,.85,.55)*fac*(1.-mu)*.45;
- if(euv>.5){ // false-colour extreme-ultraviolet style, as used by solar observatories
-  float act=0.;for(int i=0;i<6;i++){float r=length(spots[i]);act+=exp(-pow(distance(vO,spots[i]/r)/(r*2.6),2.));}
-  float web=pow(1.-abs(fbm(p*14.+warp*3.+time*.04)*2.-1.),5.);
-  float hole=smoothstep(.62,.86,abs(vO.y))*.7;
-  float e=(.12+web*.55+fbm(p*40.+time*.08)*.25+act*(.5+web*1.6))*(1.-hole)*(1.+.7*pow(1.-mu,2.));
-  col=vec3(1.,.55,.08)*e*1.1+vec3(1.,.95,.8)*pow(e,3.)*.35;}
+ if(euv>.5){ // real SDO/AIA image; the far side mirrors the near side (not observed)
+  col=texture2D(aia,.5+vO.xy*(euv>2.5?.387:.4)).rgb;}
  // flare ribbons: two bright, twisting strands around the active region
  if(flare>0.){float d=distance(vO,flareDir);
   float ribbon=pow(1.-abs(fbm(vO*34.+time*.6)*2.-1.),6.);
