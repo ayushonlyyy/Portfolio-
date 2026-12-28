@@ -152,7 +152,7 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
       if (closed) return;
       if (failed) throw failed;
       // film pictures and sounds: the service worker keeps them; a miss here is not fatal
-      if (!lite) await Promise.all(['assets/space/rock1.jpg', ...['clouds.webp', 'inside.jpg', 'fireball.jpg', 'spark.webp'].map(n => 'assets/skins/' + n),
+      if (!lite) await Promise.all(['assets/space/rock1.jpg', ...['crust', 'mantle', 'outercore', 'innercore'].map(n => `assets/interior/${n}.jpg`), ...['clouds.webp', 'inside.jpg', 'fireball.jpg', 'spark.webp'].map(n => 'assets/skins/' + n),
         'assets/sfx/approach.mp3', 'assets/sfx/blast.mp3'].map(u => fetch(u, { signal }).then(r => r.blob()).catch(() => {})));
 
       ui.step(2, 'Sending textures to the graphics card'); await frame();
@@ -489,10 +489,12 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
         LAYERS[id].forEach((l, i) => {
           const r = el('button', 'x-layer'); r.type = 'button'; r.style.setProperty('--c', l.color);
           r.append(el('b', '', l.name), el('span', '', l.text), el('em', '', `inner edge ${fmt((LAYERS[id][i + 1]?.r ?? 0) * b.r)} km from centre`));
+          const pic = ['mercury', 'venus', 'earth', 'moon', 'mars'].includes(id) && (/^Crust$/.test(l.name) ? 'crust' : /antle/.test(l.name) ? 'mantle' : /Inner core/.test(l.name) ? 'innercore' : /ore/.test(l.name) ? 'outercore' : null);
+          if (pic) { r.classList.add('pic'); r.style.setProperty('--pic', `url("${new URL(`assets/interior/${pic}.jpg`, location.href)}")`); }
           r.onclick = () => { const was = r.classList.contains('on'); body.querySelectorAll('.x-layer').forEach(x => x.classList.remove('on')); r.classList.toggle('on', !was); world.highlightLayer(was ? -1 : i); };
           body.append(r);
         });
-        body.append(el('p', 'x-note', 'Layer boundaries come from models constrained by gravity, seismic or magnetic data; some are very uncertain. Time is paused while cut open.'));
+        body.append(el('p', 'x-note', 'Layer boundaries come from models constrained by gravity, seismic or magnetic data; some are very uncertain. Surface textures are AI-made illustrations (nobody has photographed a planet’s interior), and thin crusts are drawn thicker so you can see them. Time is paused while cut open.'));
         return;
       } else if (panelTab === 'orbit') {
         const dl = el('dl');

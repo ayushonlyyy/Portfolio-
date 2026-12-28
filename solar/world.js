@@ -263,6 +263,18 @@ export function createWorld(T, renderer, images, { lite = false } = {}) {
   // ---------- cross-section ----------
   let cutState = null;
   const cutGeo = keep(new T.CircleGeometry(1, 96, -Math.PI / 2, Math.PI));
+  // pictures for the rocky layers, fetched the first time a world is cut open
+  let cutTex = null;
+  const cutPictures = () => cutTex ||= (() => {
+    const ready = { value: 0 }, loader = new T.TextureLoader(); let n = 0;
+    const list = ['crust', 'mantle', 'outercore', 'innercore'].map(name => keep(loader.load(`assets/interior/${name}.jpg`, () => { if (++n === 4) ready.value = 1; })));
+    list.forEach(t => { t.colorSpace = T.SRGBColorSpace; t.wrapS = t.wrapT = T.MirroredRepeatWrapping; t.anisotropy = aniso; });
+    return { list, ready };
+  })();
+  const ROCKY = ['mercury', 'venus', 'earth', 'moon', 'mars'];
+  const picture = (id, l) => !ROCKY.includes(id) ? -1 : /^Crust$/.test(l.name) ? 0 : /antle/.test(l.name) ? 1 : /Inner core/.test(l.name) ? 3 : /core|Core/.test(l.name) ? 2 : -1;
+  // a true-to-scale crust is under a pixel wide, so it is drawn a little thicker
+  const shownRadius = (id, layers, i) => ROCKY.includes(id) && i === 1 && layers[1].r > .95 ? .95 : layers[i]?.r ?? 0;
   function setCut(id, on) {
     if (cutState) {
       const o = bodies[cutState.id];
@@ -280,7 +292,9 @@ export function createWorld(T, renderer, images, { lite = false } = {}) {
     // how each layer is drawn: 0 crust, 1 mantle, 2 liquid, 3 solid core, 4 gas, 5 glowing solar interior
     const kind = l => /Radiative|^Core$/.test(l.name) && id === 'sun' ? 5 : /Convective|envelope|Molecular/.test(l.name) ? (id === 'sun' ? 2 : 4)
       : /liquid|Liquid|ocean|Metallic|Fluid/.test(l.name) ? 2 : /[Cc]ore/.test(l.name) ? 3 : /[Mm]antle/.test(l.name) && !/Crust/.test(l.name) ? 1 : /Crust and/.test(l.name) ? 1 : 0;
-    const uniforms = { time: { value: 0 }, kind: { value: [0, 1, 2, 3, 4].map(i => layers[i] ? kind(layers[i]) : 0) }, colors: { value: colors }, radii: { value: [0, 1, 2, 3, 4].map(i => layers[i]?.r ?? 0) }, count: { value: layers.length }, hi: { value: -1 } };
+    const pics = cutPictures();
+    const uniforms = { ready: pics.ready, tCrust: { value: pics.list[0] }, tMantle: { value: pics.list[1] }, tOuter: { value: pics.list[2] }, tInner: { value: pics.list[3] },
+      photo: { value: [0, 1, 2, 3, 4].map(i => layers[i] ? picture(id, layers[i]) : -1) }, time: { value: 0 }, kind: { value: [0, 1, 2, 3, 4].map(i => layers[i] ? kind(layers[i]) : 0) }, colors: { value: colors }, radii: { value: [0, 1, 2, 3, 4].map(i => shownRadius(id, layers, i)) }, count: { value: layers.length }, hi: { value: -1 } };
     const faces = [phi - Math.PI / 4, phi + Math.PI / 4].map(a => {
       const f = new T.Mesh(cutGeo, new T.ShaderMaterial({ vertexShader: CUT_VERT, fragmentShader: CUT_FRAG, uniforms, side: T.DoubleSide }));
       f.rotation.y = -a; o.mesh.add(f); return f;

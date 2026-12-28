@@ -82,11 +82,12 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, manager, 
   wave.visible = false; scene.add(wave);
 
   // the inside of the planet: dark broken rock with glowing veins that slowly cool
+  const crust = { value: new T.TextureLoader(manager).load('assets/interior/crust.jpg', t => { t.wrapS = t.wrapT = T.MirroredRepeatWrapping; t.needsUpdate = true; }) };
   const heat = { value: 1 }, flow = { value: 0 }, burn = { value: 0 }, skin = { value: null }, hasSkin = { value: 0 };
-  const molten = new T.ShaderMaterial({ side: T.DoubleSide, uniforms: { heat, flow, skin, hasSkin, scale: { value: 1 / R } },
+  const molten = new T.ShaderMaterial({ side: T.DoubleSide, uniforms: { heat, flow, skin, hasSkin, crust, scale: { value: 1 / R } },
     vertexShader: `attribute vec3 home;uniform float scale;varying vec3 o,w;
       void main(){o=(home+position)*scale;vec4 p=modelMatrix*vec4(position,1.);w=p.xyz;gl_Position=projectionMatrix*viewMatrix*p;}`,
-    fragmentShader: `uniform float heat,flow,hasSkin;uniform sampler2D skin;varying vec3 o,w;${NOISE}
+    fragmentShader: `uniform float heat,flow,hasSkin;uniform sampler2D skin,crust;varying vec3 o,w;${NOISE}
       void main(){vec3 nn=normalize(cross(dFdx(w),dFdy(w)));float r=length(o),light=.3+.7*abs(dot(nn,normalize(cameraPosition-w)));
         vec3 q=o*5.+vec3(0.,flow*.35,0.);float swirl=fbm(q+fbm(q*1.7+flow*.2)*2.2),vein=pow(1.-abs(swirl*2.-1.),6.);
         float grain=fbm(o*13.),band=r+(fbm(o*7.)-.5)*.12;
@@ -95,9 +96,14 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, manager, 
         float deep=smoothstep(.92,.5,band);
         vec3 fire=mix(vec3(.55,.03,0.),vec3(1.,.42,.02),deep);fire=mix(fire,vec3(1.,.93,.6),smoothstep(.62,.42,band));
         float glow=(vein*(.55+deep)+deep*deep*.75)*(.25+heat);
-        if(hasSkin>.5){vec3 wt=abs(nn)/(abs(nn.x)+abs(nn.y)+abs(nn.z));vec3 u=o*1.6;
+        if(hasSkin>.5){vec3 wt=abs(nn)/(abs(nn.x)+abs(nn.y)+abs(nn.z));vec3 u=o*2.3+(vec3(fbm(o*5.),fbm(o*5.+3.),fbm(o*5.+7.))-.5)*.35;light=.62+.38*abs(dot(nn,normalize(cameraPosition-w)));
           vec3 tex=texture2D(skin,u.yz).rgb*wt.x+texture2D(skin,u.zx).rgb*wt.y+texture2D(skin,u.xy).rgb*wt.z;
-          gl_FragColor=vec4(tex*(light*.5+heat*(.5+deep))+fire*glow*.45,1.);return;}
+          // molten parts of the picture glow by themselves; the outermost band shows layered crust rock
+          vec3 hot=tex*smoothstep(.12,.55,tex.r-tex.b)*(.25+heat*(.45+deep));
+          vec3 molt=pow(tex,vec3(.72))*light*(.8+.5*grain)+hot+fire*(vein*(.35+deep)+smoothstep(.75,.55,band)*.25)*(.35+heat);
+          vec3 cu=texture2D(crust,u.yz*1.7).rgb*wt.x+texture2D(crust,u.zx*1.7).rgb*wt.y+texture2D(crust,u.xy*1.7).rgb*wt.z;
+          gl_FragColor=vec4(mix(molt,cu*(light*1.15)+hot*.25,smoothstep(.86,.93,band)),1.);
+          return;}
         float seam=smoothstep(.035,.0,abs(band-.93));
         gl_FragColor=vec4(rock*(1.-clamp(glow,0.,1.))+fire*clamp(glow*1.25,0.,1.5)+vec3(1.,.5,.1)*seam*heat,1.);}` });
   const core3 = new T.IcosahedronGeometry(R * .42, 5);
@@ -153,7 +159,7 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, manager, 
     const inside = (v, depth) => {
       const lumps = Math.sin(v.x / R * 9) * Math.sin(v.y / R * 8) * Math.sin(v.z / R * 7);
       const out = v.clone().multiplyScalar(1 - depth * (.42 + .3 * lumps));
-      return depth ? out.add(V().set(noise(v, 1), noise(v, 2), noise(v, 3)).multiplyScalar(R * .09)) : out;
+      return depth ? out.add(V().set(noise(v, 1), noise(v, 2), noise(v, 3)).multiplyScalar(R * .03)) : out;
     };
     return groups.filter(g => g.length).map(tris => {
       const centre = V(); tris.forEach(t => t.forEach(c => centre.add(c.p))); centre.divideScalar(tris.length * 3);
@@ -180,6 +186,28 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, manager, 
       return { mesh, centre, vel: V(), spin: V(), from: V(), turn: new T.Quaternion() };
     });
   })();
+
+  // streams of molten rock that stretch between neighbouring pieces and thin out
+  const links = [];
+  pieces.forEach((a, i) => pieces.map((b, j) => [a.centre.distanceTo(b.centre), j]).filter(([, j]) => j > i).sort((x, y) => x[0] - y[0]).slice(0, 2)
+    .forEach(([, j]) => links.length < 70 && links.push({ a, b: pieces[j], sag: rand().multiplyScalar(R * .7) })));
+  const strands = points(links.length * 36, .075), wa = V(), wb = V(), mid = V();
+  const stream = since => {
+    const pos = strands.p.geometry.attributes.position, col = strands.p.geometry.attributes.color;
+    const fade = clamp(since * 3) * clamp(1 - since / 6.5); strands.p.visible = fade > 0;
+    links.forEach((l, i) => {
+      wa.copy(l.a.mesh.position).applyQuaternion(shards.quaternion).add(shards.position);
+      wb.copy(l.b.mesh.position).applyQuaternion(shards.quaternion).add(shards.position);
+      mid.copy(wa).add(wb).multiplyScalar(.5).add(l.sag).lerp(E, .25);
+      const thin = clamp(1 - wa.distanceTo(wb) / (R * 4.5));
+      for (let k = 0; k < 36; k++) {
+        const u = k / 35, n_ = i * 36 + k, f = fade * thin * (.55 + .45 * Math.sin(k * 2.7 + i + time * 6)) * (.35 + .65 * Math.abs(u - .5) * 2);
+        pos.setXYZ(n_, wa.x * (1 - u) ** 2 + mid.x * 2 * u * (1 - u) + wb.x * u * u, wa.y * (1 - u) ** 2 + mid.y * 2 * u * (1 - u) + wb.y * u * u, wa.z * (1 - u) ** 2 + mid.z * 2 * u * (1 - u) + wb.z * u * u);
+        col.setXYZ(n_, f * 1.8, .8 * f * f + .12 * f, .12 * f * f);
+      }
+    });
+    pos.needsUpdate = col.needsUpdate = true;
+  };
 
   // hundreds of tumbling boulders thrown out with the big pieces
   const rubble = new T.InstancedMesh(new T.IcosahedronGeometry(1, 0),
@@ -334,7 +362,7 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, manager, 
     for (const s of pieces) {
       const out = s.centre.clone().normalize(), close = Math.max(0, out.dot(local));
       s.mesh.position.copy(s.centre); s.mesh.quaternion.identity();
-      s.vel.copy(out).multiplyScalar(.22 + Math.random() * .2 + close * .38).addScaledVector(local, -.08).add(rand().multiplyScalar(.08));
+      s.vel.copy(out).multiplyScalar(.17 + Math.random() * .17 + close * .34).addScaledVector(local, -.08).add(rand().multiplyScalar(.08));
       s.spin.copy(rand()).multiplyScalar(1.5);
     }
     for (const b of boulders) {
@@ -355,7 +383,7 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, manager, 
   };
 
   const clear = () => {
-    [head, coma, tail.p, debris.p, flash, core, wave, shards, lava, rubble, cracks, nova, fireball, shock, ...fire].forEach(o => { o.visible = false; });
+    [head, coma, tail.p, debris.p, strands.p, flash, core, wave, shards, lava, rubble, cracks, nova, fireball, shock, ...fire].forEach(o => { o.visible = false; });
     earth.globe.visible = true; air.visible = true; heal.hidden = true; white.style.opacity = 0;
   };
   const finish = () => {
@@ -467,6 +495,7 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, manager, 
             s.mesh.position.lerpVectors(s.from, s.centre, back); s.mesh.quaternion.copy(s.turn).slerp(new T.Quaternion(), back);
           }
         }
+        if (rebuild < 0) stream(since); else strands.p.visible = false;
         boulders.forEach((b, i) => {
           if (rebuild < 0) { fall(b.pos, b.vel, slow * .6); b.pos.addScaledVector(b.vel, slow); b.spin += slow; }
           dummy.position.copy(b.pos).lerp(E, back); dummy.rotation.set(b.spin, b.spin * 1.7, i);

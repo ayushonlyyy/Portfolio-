@@ -231,7 +231,8 @@ void main(){vec2 c=gl_PointCoord-.5;float d=dot(c,c);if(d>.25)discard;
 // internal-structure cross-section faces
 export const CUT_VERT = `varying vec2 q;void main(){q=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`;
 export const CUT_FRAG = `
-uniform vec3 colors[5];uniform float radii[5],kind[5];uniform int count;uniform float hi,time;varying vec2 q;
+uniform vec3 colors[5];uniform float radii[5],kind[5],photo[5];uniform int count;uniform float hi,time,ready;varying vec2 q;
+uniform sampler2D tCrust,tMantle,tOuter,tInner;
 ${NOISE}
 // distance to the nearest of a jittered grid of points: crystals and grains
 float cells(vec2 p){vec2 i=floor(p),f=fract(p);float a=8.,b=8.;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 o=vec2(x,y);
@@ -261,6 +262,24 @@ void main(){
   float b=fbm(vec3(r*26.,ang*1.5+time*.02,1.));col*=.7+.5*b+.15*depth;
  }else{ // fusion core or radiative zone
   float f=fbm(vec3(q*11.-normalize(q+.0001)*time*.12,time*.15));col*=.8+.5*f;glow=col*(1.-depth*.3)*.25*smoothstep(.5,0.,r);
+ }
+ // photographic surface for rocky worlds, with relief taken from the picture's own brightness
+ float ph=-1.;for(int i=0;i<5;i++){if(i==layer)ph=photo[i];}
+ if(ph>-.5&&ready>.5){
+  vec3 t,tx,ty;vec2 uv,e=vec2(.004,0.);glow=vec3(0.);
+  if(ph<.5){ uv=vec2(ang*1.9,(r-bot)/max(top-bot,.02)*.42+.1);
+   t=texture2D(tCrust,uv).rgb;tx=texture2D(tCrust,uv+e.xy).rgb;ty=texture2D(tCrust,uv+e.yx).rgb;col=t*1.25;
+  }else if(ph<1.5){ float w=fbm(vec3(q*4.,time*.04));uv=q*.52+.5+vec2(w,fbm(vec3(q*4.+7.,time*.04)))*.035;
+   t=texture2D(tMantle,uv).rgb;tx=texture2D(tMantle,uv+e.xy).rgb;ty=texture2D(tMantle,uv+e.yx).rgb;
+   col=t*mix(vec3(.95,.92,.85),vec3(1.05,.62,.4),depth*.75);glow=t*smoothstep(.12,.5,t.r-t.b)*(.35+.9*depth)*(.8+.4*fbm(vec3(q*6.,time*.3)));
+  }else if(ph<2.5){ float a=time*.05+(1.-r)*1.4+.25*fbm(vec3(q*5.,time*.1));mat2 m=mat2(cos(a),sin(a),-sin(a),cos(a));uv=m*q*.72+.5;
+   t=texture2D(tOuter,uv).rgb;tx=texture2D(tOuter,uv+e.xy).rgb;ty=texture2D(tOuter,uv+e.yx).rgb;col=t*.9;glow=t*t*.55;
+  }else{ uv=q/max(top,.05)*.62+.5;
+   t=texture2D(tInner,uv).rgb;tx=texture2D(tInner,uv+e.xy).rgb;ty=texture2D(tInner,uv+e.yx).rgb;
+   col=t*1.05;glow=t*t*.45+vec3(1.,.82,.45)*pow(1.-r/max(top,.001),1.6)*.55;
+  }
+  vec3 g=vec3(.3,.6,.1);float h=dot(t,g),relief=(h-dot(tx,g))*.7+(h-dot(ty,g))*-.9;
+  col*=clamp(1.+relief*3.2,.55,1.6);
  }
  // each layer is a ledge: shade just inside its upper edge
  col*=1.-.38*(1.-smoothstep(0.,.07,depth))*step(.5,float(layer));

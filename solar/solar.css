@@ -57,7 +57,9 @@
 .x-compbars>div{display:grid;grid-template-columns:128px 1fr auto;gap:8px;align-items:center;font-size:12px;margin-bottom:5px}.x-compbars i{display:block;height:5px;background:#c6a267;min-width:2px}.x-compbars em{font-style:normal;color:#aab4c0}
 .x-mission{border-left:1px solid #c6a267;padding-left:10px;margin-bottom:10px}.x-mission p{margin:0;color:#aab4c0}
 .x-root .x-layer,.x-root .x-moon{display:block;width:100%;text-align:left;padding:10px 12px;margin-bottom:6px;white-space:normal}
-.x-root .x-layer{border-left:4px solid var(--c)}.x-root .x-layer.on{background:#1a2030}
+.x-root .x-layer{border-left:4px solid var(--c)}
+.x-root .x-layer.pic::before{content:"";display:block;height:64px;margin-bottom:8px;border-radius:3px;background:var(--pic) center/220px}
+.x-root .x-layer.pic.on::before{height:220px;background-size:cover}.x-root .x-layer.on{background:#1a2030}
 .x-layer b,.x-layer span,.x-layer em,.x-moon b,.x-moon span,.x-moon em{display:block;font-style:normal}.x-layer span,.x-moon em{color:#aab4c0}.x-layer em,.x-moon span{font-size:11px;color:#8fa3bb}
 .x-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
 .x-root .x-note{font-size:11px;color:#8b95a1}
