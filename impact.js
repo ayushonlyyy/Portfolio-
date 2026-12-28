@@ -1,10 +1,36 @@
-// Asteroid impact film. Artistic visualisation, slowed down and with sizes enlarged: a 10 km-class body
-// scars the surface but cannot break the planet. Ejecta follow inverse-square gravity (air drag is ignored).
+// Asteroid impact film. Artistic visualisation, slowed down and with sizes enlarged: a hypothetical planet-sized body
+// breaks the planet (an ordinary asteroid could not). Ejecta follow inverse-square gravity (air drag is ignored).
 export function createImpact(T, { scene, cam, earth, glowMap, rockMap, wrap, onStart, onEnd, hd }) {
   const V = (...a) => new T.Vector3(...a), R = earth.rad, G = new T.Group(); earth.m.add(G); G.visible = false;
   const clamp = x => Math.min(1, Math.max(0, x)), ease = x => { x = clamp(x); return x * x * (3 - 2 * x); };
   const hit = V(-.55, .35, .76).normalize(), side = V(0, 1, 0).cross(hit).normalize(), up = hit.clone().cross(side);
-  const HIT = 7, END = 20;
+  const HIT = 7, BREAK = 13, END = 27;
+  // Breaking a planet needs a planet-sized body at extreme speed, so that is what this scenario uses.
+  const shell = new T.SphereGeometry(R, 96, 64).toNonIndexed(), sp = shell.attributes.position, su = shell.attributes.uv;
+  const seeds = Array.from({ length: 36 }, () => V(Math.random() - .5, Math.random() - .5, Math.random() - .5).normalize());
+  const parts = seeds.map(() => ({ p: [], u: [] })), mid = V(), w = V();
+  for (let i = 0; i < sp.count; i += 3) {
+    mid.set(0, 0, 0); for (let k = 0; k < 3; k++) mid.add(w.fromBufferAttribute(sp, i + k));
+    mid.normalize(); let best = 0; seeds.forEach((s, k) => { if (s.dot(mid) > seeds[best].dot(mid)) best = k; });
+    for (let k = i; k < i + 3; k++) { parts[best].p.push(sp.getX(k), sp.getY(k), sp.getZ(k)); parts[best].u.push(su.getX(k), su.getY(k)); }
+  }
+  const world = new T.Group(); G.add(world); world.visible = false;
+  const molten = new T.MeshStandardMaterial({ map: rockMap, color: 0x3a1c10, emissive: 0xb53a08, emissiveMap: rockMap, side: T.BackSide });
+  const core = new T.Mesh(new T.SphereGeometry(R * .5, 48, 32), new T.MeshStandardMaterial({ map: rockMap, emissive: 0xff7a1a, emissiveMap: rockMap })); world.add(core);
+  const chunks = parts.map((d, i) => {
+    const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(d.p, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(d.u, 2)); g.computeVertexNormals();
+    const c = seeds[i].clone().multiplyScalar(R * .8); g.translate(-c.x, -c.y, -c.z);
+    const m = new T.Group(), inner = new T.Mesh(g, molten); inner.scale.setScalar(.96);
+    m.add(new T.Mesh(g, earth.globe.material), inner); world.add(m);
+    return { m, c, v: V(), spin: V(Math.random() - .5, Math.random() - .5, Math.random() - .5) };
+  });
+  const shells = [];
+  let broken = false;
+  const restore = () => { broken = false; world.visible = false; earth.globe.visible = true; shells.forEach(o => { o.visible = true; }); };
+  const shatter = () => { broken = true; world.visible = true; earth.globe.visible = false;
+    shells.length = 0; G.children.forEach(o => { if (o.isMesh && o !== rock) { shells.push(o); o.visible = false; } });
+    chunks.forEach(k => { k.m.position.copy(k.c); k.m.rotation.set(0, 0, 0);
+      k.v.copy(k.c).normalize().multiplyScalar(.035 + Math.random() * .045 + .05 * Math.max(0, k.c.dot(hit) / (R * .8))).addScaledVector(hit, -.015); }); };
   const tex = new T.TextureLoader(), res = hd ? '-hd' : '';
   if (hd) tex.load('assets/planets/earth-hd.webp', t => { t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; earth.globe.material.map = t; earth.globe.material.needsUpdate = true; });
   G.add(new T.Mesh(new T.SphereGeometry(R * 1.002, 128, 96), new T.MeshStandardMaterial({ color: 0xffffff, alphaMap: tex.load(`assets/planets/earth-clouds${res}.webp`), transparent: true, depthWrite: false, roughness: 1 })));
@@ -44,7 +70,7 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, wrap, onS
   ui.innerHTML = '<p></p><button type="button">Skip</button><p style="font-size:11px;opacity:.7">Artistic visualisation: slowed down, sizes enlarged</p>';
   const [caption, skip] = ui.children;
   let time = -1, yaw = 0, pitch = 0;
-  const finish = () => { if (time < 0) return; time = -1; G.visible = false; ui.remove(); onEnd(); };
+  const finish = () => { if (time < 0) return; restore(); time = -1; G.visible = false; ui.remove(); onEnd(); };
   skip.onclick = finish;
   const look = (dist, s, h) => hit.clone().multiplyScalar(dist).addScaledVector(side, s).addScaledVector(up, h);
   return {
@@ -56,13 +82,15 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, wrap, onS
       const step = Math.min(dt, .05), since = time - HIT; time += step;
       const k = clamp(time / HIT), from = hit.clone().multiplyScalar(R * 2.4).addScaledVector(side, R * 1.4); // about 45 degrees to the ground
       rock.position.lerpVectors(from, hit.clone().multiplyScalar(R), k ** 1.7); // gravity speeds it up
-      rock.rotation.set(time * .5, time * .8, 0); rock.visible = since < 0;
+      rock.scale.setScalar(4); rock.rotation.set(time * .5, time * .8, 0); rock.visible = since < 0;
       const air = clamp((k - .86) / .14); rock.material.emissiveIntensity = air * .3;
       plasma.visible = air > 0 && since < 0; plasma.position.copy(rock.position); plasma.scale.setScalar(.06 + air * .08);
       flash.visible = since >= 0 && since < 5; flash.position.copy(hit).multiplyScalar(R * 1.03);
       flash.scale.setScalar(.1 + ease(since / 1.2) * .32); flash.material.opacity = clamp(1 - since / 5);
       u.t.value = since < 0 ? -1 : since; debris.visible = since >= 0;
       if (since >= 0) {
+        if (time > BREAK && !broken) shatter();
+        if (broken) chunks.forEach(k => { k.v.addScaledVector(k.m.position, -.12 * step); k.m.position.addScaledVector(k.v, step * 1.6); k.m.rotation.x += k.spin.x * step * .5; k.m.rotation.y += k.spin.y * step * .5; });
         const slow = step * (since < 6 ? .3 : .7); // slow motion just after the hit
         bits.forEach((b, i) => {
           const r = b.p.length();
@@ -73,11 +101,11 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, wrap, onS
       }
       const a = look(2.2, 1.5, .5), b = look(1.15, .75, .15), c = look(1.7, -.5, .6);
       const at = a.lerp(b, ease((time - 3) / 3.5)).lerp(c, ease((time - 10) / 5));
-      at.applyAxisAngle(up, yaw).applyAxisAngle(side, pitch);
+      at.multiplyScalar(1 + .9 * ease((time - BREAK + 1) / 5)); at.applyAxisAngle(up, yaw).applyAxisAngle(side, pitch);
       earth.m.updateMatrixWorld();
       cam.position.copy(earth.m.localToWorld(at));
-      cam.lookAt(earth.m.localToWorld(hit.clone().multiplyScalar(R * ease((time - 2) / 3))));
-      caption.textContent = since < -1 ? 'A rocky asteroid approaches' : since < 0 ? 'Atmospheric entry: air heats to plasma' : since < 3 ? 'Impact: flash and shockwave' : since < 8 ? 'Ejecta fly on ballistic arcs and fall back' : 'A crater and spreading dust. The planet survives.';
+      cam.lookAt(earth.m.localToWorld(hit.clone().multiplyScalar(R * ease((time - 2) / 3) * (1 - ease((time - BREAK) / 3)))));
+      caption.textContent = since < -1 ? 'Hypothetical planet-sized body approaches' : since < 0 ? 'Atmospheric entry: air heats to plasma' : since < 3 ? 'Impact: flash and shockwave' : since < 8 ? 'Ejecta fly on ballistic arcs and fall back' : time < BREAK ? 'Shock waves cross the whole planet' : 'The crust breaks and the molten interior is exposed';
       if (time > END) finish();
     },
   };
