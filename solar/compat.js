@@ -7,7 +7,8 @@ export const MINIMUM = [
 ];
 export const SUGGESTED = 'A computer, tablet or phone from about 2019 or newer with up-to-date Chrome, Edge, Firefox or Safari 16.4+, and “hardware acceleration” switched on in the browser settings.';
 
-export function checkDevice() {
+export function checkDevice(tier = 'hd') {
+  const needTexture = tier === 'lite' ? 4096 : 8192, needMemory = tier === 'lite' ? 2 : 4;
   const issues = [], info = {};
   if (!window.WebAssembly || !window.createImageBitmap || !window.fetch || !window.ReadableStream)
     issues.push('This browser is missing modern loading features (ImageBitmap or streaming fetch).');
@@ -29,14 +30,14 @@ export function checkDevice() {
     info.maxTexture = gl.getParameter(gl.MAX_TEXTURE_SIZE);
     info.textureUnits = gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS);
     const hp = gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT);
-    if (info.maxTexture < 8192) issues.push(`Largest supported texture is ${info.maxTexture} px; 8192 px is required.`);
+    if (info.maxTexture < needTexture) issues.push(`Largest supported texture is ${info.maxTexture} px; ${needTexture} px is required.`);
     if (info.textureUnits < 16) issues.push(`Only ${info.textureUnits} texture units; 16 are required.`);
     if (!hp || hp.precision < 23) issues.push('High-precision fragment shaders are not supported.');
     gl.getExtension('WEBGL_lose_context')?.loseContext();
   }
   if (navigator.deviceMemory) {
     info.memory = navigator.deviceMemory;
-    if (info.memory < 4) issues.push(`The browser reports about ${info.memory} GB of memory; 4 GB is required.`);
+    if (info.memory < needMemory) issues.push(`The browser reports about ${info.memory} GB of memory; ${needMemory} GB is required.`);
   }
   return { ok: !issues.length, issues, info };
 }

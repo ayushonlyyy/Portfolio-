@@ -1,4 +1,5 @@
-// Cinematic "comet shatters the Earth" film for the 3D solar system.
+// Cinematic "asteroid shatters the Earth" film for the 3D solar system. Fiction: the gravity pulling debris
+// back is modelled, but no real asteroid carries enough energy to break the planet apart.
 const HIT = 9.5, BREAK = 11.8, OFFER = 16.8, AUTO = 5, REBUILD = 2.6; // seconds
 
 // drone path: [time, focus (0 comet → 1 Earth), angle round the planet, height angle, distance]
@@ -35,18 +36,47 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, manager, 
     return { p, items: Array.from({ length: count }, () => ({ pos: V(), vel: V(), life: 0, max: 0 })) };
   };
 
-  // comet: rocky core, glowing coma, particle tail
-  const rock = new T.IcosahedronGeometry(.11, 3), rp = rock.attributes.position, q = V();
+  // the asteroid: a lumpy, cratered body of rock and dust
+  const rock = new T.IcosahedronGeometry(.11, 24), rp = rock.attributes.position, q = V(), tone = new Float32Array(rp.count * 3);
+  const hash = (x, y, z) => { const v = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return v - Math.floor(v); };
+  const vnoise = (x, y, z) => { const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z), f = t => t * t * (3 - 2 * t), u = f(x - i), v = f(y - j), w = f(z - k);
+    const m = (a, b, t) => a + (b - a) * t, at = (a, b, c) => hash(i + a, j + b, k + c);
+    return m(m(m(at(0, 0, 0), at(1, 0, 0), u), m(at(0, 1, 0), at(1, 1, 0), u), v), m(m(at(0, 0, 1), at(1, 0, 1), u), m(at(0, 1, 1), at(1, 1, 1), u), v), w); };
+  const craters = Array.from({ length: 16 }, (_, i) => ({ c: V().set(hash(i, 1, 2) - .5, hash(i, 3, 4) - .5, hash(i, 5, 6) - .5).normalize(), r: .14 + hash(i, 7, 8) ** 2 * .5 }));
   for (let i = 0; i < rp.count; i++) {
-    q.fromBufferAttribute(rp, i);
-    q.multiplyScalar(1 + .3 * Math.sin(q.x * 41) * Math.sin(q.y * 37) + .2 * Math.sin(q.z * 53));
-    q.multiplyScalar(1 + .12 * Math.sin(q.x * 97 + q.z * 61) * Math.sin(q.y * 83));
-    rp.setXYZ(i, q.x * 1.3, q.y * .85, q.z);
+    q.fromBufferAttribute(rp, i).normalize();
+    let h = 1 + (vnoise(q.x * 1.6 + 3, q.y * 1.6, q.z * 1.6) - .5) * .75 + (vnoise(q.x * 5, q.y * 5, q.z * 5) - .5) * .22 + (vnoise(q.x * 17, q.y * 17, q.z * 17) - .5) * .07;
+    let shade = .55 + vnoise(q.x * 9, q.y * 9, q.z * 9) * .5 + (vnoise(q.x * 31, q.y * 31, q.z * 31) - .5) * .3;
+    for (const c of craters) {
+      const d = q.distanceTo(c.c) / c.r;
+      if (d < 1) { h -= (1 - d * d) * c.r * .22; shade *= .72 + .28 * d; }
+      else if (d < 1.3) { h += (1.3 - d) / .3 * c.r * .055; shade *= 1.12; }
+    }
+    rp.setXYZ(i, q.x * h * .11 * 1.35, q.y * h * .11 * .88, q.z * h * .11);
+    tone.set([shade, shade * .93, shade * .85], i * 3);
   }
-  rock.computeVertexNormals();
-  const head = new T.Mesh(rock, new T.MeshStandardMaterial({ map: rockMap, color: 0x6f6761, flatShading: true, emissive: 0xff5a18, emissiveIntensity: .15, roughness: 1 }));
+  rock.setAttribute('color', new T.BufferAttribute(tone, 3)); rock.computeVertexNormals();
+  const head = new T.Mesh(rock, new T.MeshStandardMaterial({ map: rockMap, color: 0x9a918a, vertexColors: true, flatShading: true, emissive: 0xff5a18, emissiveIntensity: 0, roughness: 1 }));
   head.visible = false; scene.add(head);
-  const coma = sprite(0x9fd4ff), tail = points(1400, .13), debris = points(2600, .045);
+  const keyLight = new T.DirectionalLight(0xfff1dd, 1.6); scene.add(keyLight, keyLight.target);
+  const coma = sprite(0xff8a35), tail = points(1400, .07), debris = points(3200, .045);
+
+  // fireball and shock dome: turbulent shells that grow out of the impact point
+  const boom = (radius, frag, extra = {}) => {
+    const m = new T.Mesh(new T.SphereGeometry(radius, 96, 64), new T.ShaderMaterial({ ...additive, ...extra,
+      uniforms: { age: { value: 0 }, fade: { value: 0 } },
+      vertexShader: `uniform float age;varying vec3 p,nn,w;${NOISE}
+        void main(){p=position;float k=1.+(fbm(normalize(position)*4.+age*.7)-.5)*.7;vec4 wp=modelMatrix*vec4(position*k,1.);
+          w=wp.xyz;nn=normalize(mat3(modelMatrix)*normal);gl_Position=projectionMatrix*viewMatrix*wp;}`,
+      fragmentShader: frag }));
+    m.visible = false; scene.add(m); return m;
+  };
+  const fireball = boom(1, `uniform float age,fade;varying vec3 p,nn,w;${NOISE}
+    void main(){float f=fbm(normalize(p)*6.-age*1.3+fbm(normalize(p)*11.+age));float face=abs(dot(normalize(nn),normalize(cameraPosition-w)));
+      float heat=clamp(f*1.7-age*.22,0.,1.);vec3 c=mix(vec3(.12,.02,.0),vec3(1.,.3,.02),smoothstep(.1,.5,heat));c=mix(c,vec3(1.,.92,.7),smoothstep(.55,.9,heat));
+      float a=fade*pow(face,1.4)*smoothstep(.18,.55,f);gl_FragColor=vec4(c*a*1.5,a);}`);
+  const shock = boom(1, `uniform float age,fade;varying vec3 p,nn,w;
+    void main(){float rim=pow(1.-abs(dot(normalize(nn),normalize(cameraPosition-w))),3.);float a=rim*fade;gl_FragColor=vec4(vec3(.75,.85,1.)*a,a);}`, { side: T.DoubleSide });
   const flash = sprite(0xffffff), core = sprite(0xff6a18), fire = [0xfff0c0, 0xffa030, 0xff4a10].map(sprite), nova = sprite(0xffa050);
   const wave = new T.Mesh(new T.RingGeometry(.965, 1, 128), new T.MeshBasicMaterial({ color: 0xffb070, side: T.DoubleSide, ...additive }));
   wave.visible = false; scene.add(wave);
@@ -176,28 +206,11 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, manager, 
   let hasFire = false;
   picture('clouds.webp', t => { t.colorSpace = T.NoColorSpace; clouds.material.alphaMap = t; clouds.material.needsUpdate = true; clouds.visible = true; });
   picture('inside.jpg', t => { t.wrapS = t.wrapT = T.MirroredRepeatWrapping; skin.value = t; hasSkin.value = 1; });
-  picture('comet.jpg', t => { t.wrapS = t.wrapT = T.RepeatWrapping; head.material.emissiveMap = t; skinned(head.material, t); });
   picture('fireball.jpg', t => { hasFire = true; [...fire, nova].forEach((f, i) => { skinned(f.material, t); f.material.rotation = i * 2.1; }); });
   picture('spark.webp', t => {
     t.repeat.set(.34, .34); t.offset.set(.332, .333); // the ember sits in the middle of the picture
-    for (const [group, size] of [[tail, .2], [debris, .055]]) { group.p.material.map = t; group.p.material.size = size; group.p.material.needsUpdate = true; }
+    for (const [group, size] of [[debris, .045]]) { group.p.material.map = t; group.p.material.size = size; group.p.material.needsUpdate = true; }
   });
-  // the long tail: a flat picture that turns to face the camera while always trailing behind the comet
-  const L1 = 5.2, H1 = L1 * 644 / 2576;
-  const streak = new T.Mesh(new T.PlaneGeometry(L1, H1).translate(L1 * (.5 - 190 / 2576), -H1 * 22 / 644, 0),
-    new T.MeshBasicMaterial({ side: T.DoubleSide, ...additive }));
-  streak.visible = false; scene.add(streak);
-  picture('trail.jpg', t => { streak.material.map = t; streak.material.needsUpdate = true; });
-  const basis = new T.Matrix4(), face = V(), across = V();
-  const aimStreak = () => {
-    face.copy(cam.position).sub(head.position).normalize();
-    const along = face.dot(n);
-    face.addScaledVector(n, -along).normalize(); across.crossVectors(face, n);
-    streak.quaternion.setFromRotationMatrix(basis.makeBasis(n, across, face));
-    streak.position.copy(head.position).addScaledVector(n, .05);
-    streak.material.opacity = clamp((1 - along * along) * 1.6) * .8; // fades when seen end-on
-  };
-
   // film overlay: black bars, captions, white-out, skip and restore buttons
   const ui = document.createElement('div'); ui.className = 'cine-ui';
   ui.innerHTML = '<div class="cine-shade"></div><div class="cine-white"></div><div class="cine-bar top"></div><div class="cine-bar bottom"><span aria-live="polite"></span></div><button type="button" class="cine-skip">Skip ✕</button><button type="button" class="cine-restore" hidden></button>';
@@ -274,15 +287,41 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, manager, 
       .addScaledVector(side, Math.cos(B) * Math.sin(A) * room).addScaledVector(lift, Math.sin(B) * room);
   };
 
-  // the comet hits: a flash, a spray of ejecta, and cracks start to spread
+  // hard cuts laid over the drone flight
+  const t1 = V();
+  const shot = () => {
+    const lens = v => { if (Math.abs(cam.fov - v) > .01) { cam.fov = v; cam.updateProjectionMatrix(); } };
+    const wider = cam.aspect < 1 ? 14 : 0;
+    if (time < 2.6) { // slow pass round the asteroid
+      const a = .5 + time * .32; look.copy(head.position);
+      cam.position.copy(head.position).addScaledVector(n, Math.cos(a) * .52).addScaledVector(side, Math.sin(a) * .52).addScaledVector(lift, .12); lens(34 + wider); roll = 0;
+    } else if (time < 6.4) { // riding behind it, Earth ahead
+      cam.position.copy(head.position).addScaledVector(n, .8 - (time - 2.6) * .05).addScaledVector(lift, .17).addScaledVector(side, .14);
+      look.copy(E); lens(40 + wider); roll = .04;
+    } else if (time > HIT - 1.5 && time < HIT + 1.1) { // low over the ground where it lands
+      t1.crossVectors(n, up).normalize();
+      const gap = struck ? 0 : Math.min(2, head.position.distanceTo(end)); // stand further back while it is still coming in
+      cam.position.copy(end).addScaledVector(t1, .9 + gap * .75 + Math.max(0, time - HIT) * .25).addScaledVector(n, .22 + gap * .25).addScaledVector(lift, .1);
+      look.copy(end).addScaledVector(n, .1 + gap * .4); lens(46 + wider); roll = -.1;
+    }
+  };
+
+  // inverse-square pull back toward the planet's centre
+  const GM = .055, pull = V();
+  const fall = (pos, vel, step) => { pull.copy(E).sub(pos); const d = Math.max(R * .7, pull.length()); vel.addScaledVector(pull.normalize(), GM / (d * d) * step); };
+
+  // the asteroid hits: a flash, a spray of ejecta, and cracks start to spread
   const impact = () => {
-    struck = true; head.visible = coma.visible = streak.visible = false;
+    struck = true; head.visible = coma.visible = false; keyLight.intensity = 0;
     earth.globe.updateWorldMatrix(true, false);
     uni.dir.value.copy(earth.globe.worldToLocal(tmp.copy(end))).normalize(); uni.t.value = 0; cracks.visible = true;
     for (const d of debris.items) {
       d.pos.copy(end); d.life = 0; d.max = 2 + Math.random() * 6;
-      d.vel.copy(n).multiplyScalar(.2 + Math.random() ** 2 * 1.1).add(rand().multiplyScalar(.9));
-      if (d.vel.dot(n) < 0) d.vel.addScaledVector(n, -2 * d.vel.dot(n));
+      // an ejecta curtain: most material leaves at 30–60 degrees from the ground
+      const t1 = V().crossVectors(n, up).normalize(), t2 = V().crossVectors(n, t1), az = Math.random() * 6.283, el = .5 + Math.random() * .55;
+      d.vel.copy(n).multiplyScalar(Math.cos(el)).addScaledVector(t1, Math.sin(el) * Math.cos(az)).addScaledVector(t2, Math.sin(el) * Math.sin(az))
+        .multiplyScalar(.14 + Math.random() ** 2.2 * .75);
+      d.pos.addScaledVector(rand(), .04);
     }
     debris.p.visible = true; hush(); sound(1, .55);
   };
@@ -295,13 +334,13 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, manager, 
     for (const s of pieces) {
       const out = s.centre.clone().normalize(), close = Math.max(0, out.dot(local));
       s.mesh.position.copy(s.centre); s.mesh.quaternion.identity();
-      s.vel.copy(out).multiplyScalar(.1 + Math.random() * .2 + close * .35).addScaledVector(local, -.08).add(rand().multiplyScalar(.08));
+      s.vel.copy(out).multiplyScalar(.22 + Math.random() * .2 + close * .38).addScaledVector(local, -.08).add(rand().multiplyScalar(.08));
       s.spin.copy(rand()).multiplyScalar(1.5);
     }
     for (const b of boulders) {
       const out = rand().normalize();
       b.pos.copy(E).addScaledVector(out, R * (.4 + Math.random() * .6));
-      b.vel.copy(out).multiplyScalar(.15 + Math.random() ** 2 * .9);
+      b.vel.copy(out).multiplyScalar(.2 + Math.random() ** 2 * .9);
     }
     shards.visible = lava.visible = rubble.visible = true; earth.globe.visible = false;
     lava.position.copy(E); wave.position.copy(E);
@@ -316,7 +355,7 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, manager, 
   };
 
   const clear = () => {
-    [head, coma, tail.p, debris.p, flash, core, wave, shards, lava, rubble, cracks, streak, nova, ...fire].forEach(o => { o.visible = false; });
+    [head, coma, tail.p, debris.p, flash, core, wave, shards, lava, rubble, cracks, nova, fireball, shock, ...fire].forEach(o => { o.visible = false; });
     earth.globe.visible = true; air.visible = true; heal.hidden = true; white.style.opacity = 0;
   };
   const finish = () => {
@@ -349,7 +388,7 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, manager, 
       bend.copy(E).addScaledVector(n, 5); end.copy(E).addScaledVector(n, R);
       head.position.copy(start);
       for (const s of tail.items) { s.life = 0; s.max = 0; }
-      head.visible = coma.visible = tail.p.visible = streak.visible = true; userYaw = userPitch = 0; struck = broken = false; rebuild = -1; time = 0;
+      head.visible = tail.p.visible = true; keyLight.intensity = 1.6; userYaw = userPitch = 0; struck = broken = false; rebuild = -1; time = 0;
       sound(0);
     },
     update(dt) {
@@ -365,14 +404,17 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, manager, 
       if (!struck) {
         const x = time / HIT; path(.62 * x + .38 * x ** 4, head.position);
         head.rotation.x += dt * 1.3; head.rotation.y += dt * .9;
-        const near = ease((time - 7.5) / 2);
-        coma.position.copy(head.position); coma.scale.setScalar(.75 + near * .5 + Math.sin(time * 23) * .03);
-        coma.material.color.setHex(0x9fd4ff).lerp(new T.Color(0xff8a35), near); coma.material.opacity = .4;
-        head.material.emissive.setHex(0x8fa8c8).lerp(new T.Color(0xff7a28), near); head.material.emissiveIntensity = .45 + near * 1.3;
+        // empty space has no air to glow in: heating starts only at the atmosphere
+        const entry = clamp(1 - (head.position.distanceTo(E) - R) / (R * .9));
+        coma.visible = entry > 0; coma.position.copy(head.position).addScaledVector(n, -.07);
+        coma.scale.setScalar(.2 + entry * .55 + Math.sin(time * 37) * .03); coma.material.opacity = entry * .9;
+        head.material.emissiveIntensity = entry * entry * 2.2;
+        keyLight.position.copy(head.position).add(E.clone().negate().normalize()).addScaledVector(lift, .6); keyLight.target.position.copy(head.position);
       }
       // tail: sparks born at the head trail back the way it came
-      const col = tail.p.geometry.attributes.color, pos = tail.p.geometry.attributes.position, hot = ease((time - 7.5) / 2);
-      let born = struck ? 0 : Math.ceil(dt * 420);
+      const col = tail.p.geometry.attributes.color, pos = tail.p.geometry.attributes.position;
+      const entry = clamp(1 - (head.position.distanceTo(E) - R) / (R * 1.4));
+      let born = struck || !entry ? 0 : Math.ceil(dt * entry * 700);
       tail.items.forEach((s, i) => {
         s.life += dt;
         if (s.life >= s.max && born > 0) {
@@ -382,7 +424,7 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, manager, 
         }
         const f = Math.max(0, 1 - s.life / (s.max || 1));
         s.pos.addScaledVector(s.vel, dt); pos.setXYZ(i, s.pos.x, s.pos.y, s.pos.z);
-        col.setXYZ(i, (.35 + .6 * hot) * f * f, (.6 - .2 * hot) * f * f, (1 - .85 * hot) * f * f);
+        col.setXYZ(i, (.16 + .84 * entry) * f * f, (.13 + .3 * entry) * f * f, (.11 - .05 * entry) * f * f);
       });
       pos.needsUpdate = col.needsUpdate = true;
 
@@ -392,8 +434,8 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, manager, 
         const dc = debris.p.geometry.attributes.color, dp = debris.p.geometry.attributes.position;
         const pace = dt * (after < 1 ? .35 : .9);
         debris.items.forEach((d, i) => {
-          d.life += pace; d.pos.addScaledVector(d.vel, pace); d.vel.multiplyScalar(1 - pace * .18);
-          if (!broken && d.pos.distanceTo(E) < R) { d.life = d.max; }
+          d.life += pace * .7; fall(d.pos, d.vel, pace); d.pos.addScaledVector(d.vel, pace);
+          if (!broken && d.pos.distanceTo(E) < R * .995) { d.life = d.max; }
           const f = Math.max(0, 1 - d.life / d.max) * (1 - back);
           dp.setXYZ(i, d.pos.x, d.pos.y, d.pos.z); dc.setXYZ(i, f, .55 * f * f, .2 * f * f * f);
         });
@@ -405,6 +447,11 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, manager, 
           f.scale.setScalar((.2 + i * .15 + Math.sqrt(Math.max(0, after)) * (.3 + i * .18)) * (hasFire ? 2 : 1));
           f.material.opacity = clamp(1 - after / (2.5 + i)) * (.85 - i * .15);
         });
+        const at = tmp.copy(end).addScaledVector(n, .02 + Math.min(after, 3) * .07);
+        fireball.visible = after < 4.5 && rebuild < 0; fireball.position.copy(at); fireball.scale.setScalar(.04 + .5 * (1 - Math.exp(-after * 1.3)) + after * .035);
+        fireball.material.uniforms.age.value = after; fireball.material.uniforms.fade.value = clamp(1 - after / 4.5);
+        shock.visible = after < 2 && rebuild < 0; shock.position.copy(end); shock.scale.setScalar(.05 + after * .62);
+        shock.material.uniforms.fade.value = clamp(1 - after / 2) * .7;
         white.style.opacity = !calm ? Math.max(0, .8 - after * 2.4, since >= 0 ? .85 - since * 1.8 : 0) : 0;
       }
 
@@ -412,14 +459,16 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, manager, 
         const back = rebuild < 0 ? 0 : ease(rebuild / REBUILD);
         for (const s of pieces) {
           if (rebuild < 0) {
-            s.mesh.position.addScaledVector(s.vel, slow); s.vel.multiplyScalar(1 - slow * .12);
+            tmp.copy(E).sub(shards.position); // pieces are positioned inside the spinning group
+            pull.copy(s.mesh.position).negate(); s.vel.addScaledVector(pull.normalize(), GM * .9 / Math.max(.2, s.mesh.position.lengthSq()) * slow * .45);
+            s.mesh.position.addScaledVector(s.vel, slow);
             s.mesh.rotation.x += s.spin.x * slow; s.mesh.rotation.y += s.spin.y * slow; s.mesh.rotation.z += s.spin.z * slow;
           } else {
             s.mesh.position.lerpVectors(s.from, s.centre, back); s.mesh.quaternion.copy(s.turn).slerp(new T.Quaternion(), back);
           }
         }
         boulders.forEach((b, i) => {
-          if (rebuild < 0) { b.pos.addScaledVector(b.vel, slow); b.vel.multiplyScalar(1 - slow * .15); b.spin += slow; }
+          if (rebuild < 0) { fall(b.pos, b.vel, slow * .6); b.pos.addScaledVector(b.vel, slow); b.spin += slow; }
           dummy.position.copy(b.pos).lerp(E, back); dummy.rotation.set(b.spin, b.spin * 1.7, i);
           dummy.scale.setScalar(b.size * (1 - back)); dummy.updateMatrix(); rubble.setMatrixAt(i, dummy.matrix);
         });
@@ -435,6 +484,7 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, manager, 
       }
 
       drone();
+      if (!calm) shot();
       if (struck && !calm) { // a jolt at the hit, a rising tremor, then the big break
         const shake = broken ? .2 * Math.exp(-since * 1.8) : .1 * Math.exp(-after * 3) + .012 * after;
         cam.position.add(rand().multiplyScalar(shake));
@@ -447,7 +497,6 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, manager, 
       }
       cam.lookAt(look);
       if (!calm) cam.rotateZ(roll);
-      if (!struck) aimStreak();
 
       // the restore button pops up, and presses itself after 5 seconds
       if (time >= OFFER && rebuild < 0) {
@@ -455,8 +504,8 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, manager, 
         heal.hidden = false; heal.textContent = `↺ Restore Earth · ${Math.max(1, left)}s`;
         if (left <= 0) beginRebuild();
       }
-      caption.textContent = rebuild >= 0 ? 'Putting the world back together…' : time < 3 ? 'A visitor from the outer dark.'
-        : time < 6 ? 'On a collision course…' : time < HIT ? 'Brace for impact.' : time < HIT + 1 ? 'IMPACT' : !broken ? 'The crust is giving way…' : 'The pale blue dot is gone.';
+      caption.textContent = rebuild >= 0 ? 'Putting the world back together…' : time < 3 ? 'An asteroid, on a path no one saw in time.'
+        : time < 6 ? 'On a collision course…' : time < HIT ? 'Brace for impact.' : time < HIT + 1 ? 'IMPACT' : !broken ? 'The crust is giving way…' : time < OFFER ? 'The pale blue dot is gone.' : 'Fiction: no real asteroid could break Earth apart.';
       if (rebuild >= REBUILD + .8) finish();
     }
   };

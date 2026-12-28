@@ -12,9 +12,9 @@ if (stage) {
   portal.innerHTML = `<div class="x-portal-art" aria-hidden="true"></div>
     <div class="x-portal-copy">
       <p>Real orbits for any date from 1800 to 2050 · spacecraft-based maps · 30+ worlds</p>
-      <div class="x-portal-go"><button type="button" class="primary" data-enter>Enter the Solar System</button><button type="button" data-film>Comet impact film</button></div>
+      <div class="x-portal-go"><button type="button" class="primary" data-enter>Enter the Solar System</button><button type="button" data-film>Asteroid impact film</button></div>
       <div class="x-portal-picks" aria-label="Go straight to"></div>
-      <small>First visit downloads about 9 MB, then sharper maps as you explore. Needs WebGL 2 graphics.</small>
+      <small>HD downloads about 70 MB once and keeps it on your device; older phones get a light 7 MB version. Needs WebGL 2 graphics.</small>
       <small class="x-portal-error" role="alert" hidden></small>
     </div>`;
   stage.style.display = 'none';
@@ -38,7 +38,7 @@ if (stage) {
   }
   portal.querySelector('[data-enter]').onclick = () => enter({});
   portal.querySelector('[data-film]').onclick = () => enter({ film: true });
-  for (const [id, name] of [['sun', 'Sun'], ['earth', 'Earth'], ['mars', 'Mars'], ['jupiter', 'Jupiter'], ['saturn', 'Saturn'], ['pluto', 'Pluto']]) {
+  for (const [id, name] of [['sun', 'Sun'], ['earth', 'Earth'], ['mars', 'Mars'], ['jupiter', 'Jupiter'], ['saturn', 'Saturn'], ['pluto', 'Pluto'], ['voyager1', 'Voyager 1']]) {
     const b = Object.assign(document.createElement('button'), { type: 'button', textContent: name, onclick: () => enter({ start: id }) });
     portal.querySelector('.x-portal-picks').append(b);
   }
