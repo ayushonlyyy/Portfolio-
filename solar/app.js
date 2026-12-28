@@ -614,7 +614,7 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
           const overlay = el('div', 'x-film'); root.append(overlay);
           const made = createImpact(T, {
             scene, cam: c, earth: { m, globe, rad: .42 }, wrap: overlay, signal,
-            glowMap: new T.CanvasTexture(g), rockMap: new T.TextureLoader(manager).load('assets/space/rock1.jpg', t => t.colorSpace = T.SRGBColorSpace),
+            hd: q.tier === 'hd', glowMap: new T.CanvasTexture(g), rockMap: new T.TextureLoader(manager).load('assets/space/rock1.jpg', t => t.colorSpace = T.SRGBColorSpace),
             manager, when: Promise.resolve(),
             onStart: () => { root.classList.add('cine'); overlay.classList.add('cine'); },
             onEnd: () => { root.classList.remove('cine'); overlay.classList.remove('cine'); },

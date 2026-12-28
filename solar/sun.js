@@ -21,7 +21,7 @@ export function createSun(T, keep) {
     uniforms.euv.value = n; if (!n) return;
     const w = [193, 171, 304][n - 1];
     uniforms.aia.value = maps[w] ||= keep(new T.TextureLoader().load(`assets/sun/aia${w}.jpg`, t => { t.needsUpdate = true; }));
-    uniforms.aia.value.colorSpace = T.SRGBColorSpace;
+    uniforms.aia.value.colorSpace = T.SRGBColorSpace; uniforms.aia.value.anisotropy = 8;
   };
 
   const corona = new T.Mesh(keep(new T.PlaneGeometry(2, 2)), keep(new T.ShaderMaterial({ vertexShader: CORONA_VERT, fragmentShader: CORONA_FRAG,
@@ -51,7 +51,7 @@ export function createSun(T, keep) {
     }
     spin.add(g); return g;
   }
-  const loops = regions.flatMap(r => Array.from({ length: 4 }, (_, k) => arch(r, .09 + k * .014 + rnd() * .05, .03 + k * .012 + rnd() * .03, 14, .001, .6, [1, .42, .14], rnd() * 3)));
+  const loops = regions.flatMap(r => Array.from({ length: 4 }, (_, k) => arch(r, .09 + k * .014 + rnd() * .05, .03 + k * .012 + rnd() * .03, 14, k ? .001 : .0016, k ? .6 : .75, [1, .42, .14], rnd() * 3)));
   // large quiescent prominences
   const proms = [[34, 120, .5, .2], [-42, 300, .36, .15], [8, 250, .22, .11]].map(([la, lo, span, h], i) =>
     arch(onSphere(la * D, lo * D), span, h, 26, .0024, .5, [.95, .2, .1], i));
