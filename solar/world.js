@@ -137,7 +137,7 @@ export function createWorld(T, renderer, images, { lite = false } = {}) {
       col.set([tint.r * mag, tint.g * mag, tint.b * mag], i * 3);
     }
     const g = keep(new T.BufferGeometry()); g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setAttribute('color', new T.BufferAttribute(col, 3));
-    const stars = new T.Points(g, keep(new T.PointsMaterial({ size: 1.5, sizeAttenuation: false, vertexColors: true, depthWrite: false, depthTest: false, transparent: true, blending: T.AdditiveBlending })));
+    const stars = new T.Points(g, keep(new T.PointsMaterial({ size: 1.5, sizeAttenuation: false, vertexColors: true, depthWrite: false, transparent: true, blending: T.AdditiveBlending })));
     stars.renderOrder = -9; stars.frustumCulled = false; scene.add(stars); sky.userData.stars = stars;
   }
 
