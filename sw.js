@@ -2,7 +2,7 @@
 // and works without a connection.
 const CACHE = 'solar-v3', SHELL = 'solar-shell-v1', PLANETS = 'solar-planets-v1';
 const CORE = ['./', 'index.html', 'cosmic.css', 'solar.js', 'credits.js', 'game3d.js', 'earth.js', 'impact.js',
-  ...['app', 'audio', 'aurora', 'compare', 'compat', 'content', 'data', 'extras', 'glb', 'layers', 'loader', 'missions', 'orbits', 'physics', 'quality', 'shaders', 'sun', 'voyager', 'world'].map(n => 'solar/' + n + '.js'),
+  ...['app', 'audio', 'aurora', 'compare', 'compat', 'content', 'data', 'ephem', 'extras', 'glb', 'layers', 'loader', 'missions', 'orbits', 'physics', 'quality', 'shaders', 'sun', 'voyager', 'world'].map(n => 'solar/' + n + '.js'),
   ...['three.module.min', 'GLTFLoader', 'DRACOLoader', 'BufferGeometryUtils', 'meshopt_decoder_module'].map(n => 'solar/vendor/' + n + '.js'),
   'solar/solar.css', 'solar/manifest.json'];
 self.addEventListener('install', e => {
