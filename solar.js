@@ -12,7 +12,7 @@ if (stage) {
   portal.innerHTML = `<div class="x-portal-art" aria-hidden="true"></div>
     <div class="x-portal-copy">
       <p>Real orbits for any date from 1800 to 2050 · spacecraft-based maps · 30+ worlds</p>
-      <div class="x-portal-go"><button type="button" class="primary" data-enter>Enter the Solar System</button><button type="button" data-film>Asteroid impact film</button></div>
+      <div class="x-portal-go"><button type="button" class="primary" data-enter>Enter the Solar System</button><button type="button" data-film>Asteroid impact simulation</button></div>
       <div class="x-portal-picks" aria-label="Go straight to"></div>
       <small>HD downloads about 70 MB once and keeps it on your device; older phones get a light 7 MB version. Needs WebGL 2 graphics.</small>
       <small class="x-portal-error" role="alert" hidden></small>

@@ -38,3 +38,6 @@ Voyager data: NASA Science, Voyager mission pages (https://science.nasa.gov/miss
 - `assets/sun/aia*.jpg`: NASA Solar Dynamics Observatory, AIA. Courtesy of NASA/SDO and the AIA science team.
 - `assets/space/voyager.glb`: NASA 3D model of Voyager.
 - `assets/audio/*.ogg`: added by the site owner; source and licence still to be recorded.
+
+## Impact simulation
+`assets/film/impact.mp4`: AI-generated (Google Flow), supplied by the site owner. Artistic visualisation, not a physics computation.

@@ -129,9 +129,9 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
       if (closed) return;
       // HD downloads everything once and keeps it on the device; Lite takes only the standard maps
       const lite = q.tier === 'lite';
-      const base = Object.keys(manifest).filter(f => !/-hd\./.test(f));
+      const SIM = 'assets/film/impact.mp4', base = Object.keys(manifest).filter(f => !/-hd\./.test(f));
       const sharp = lite || !(await canStore()) ? [] : Object.keys(manifest).filter(f => /-hd\./.test(f));
-      const files = [...base, ...sharp];
+      const files = [...base.filter(f => f !== SIM), ...sharp, ...(manifest[SIM] ? [SIM] : [])];
       if (sharp.length) navigator.storage?.persist?.().catch(() => {});
       const total = files.reduce((n, f) => n + manifest[f], 0), got = {}, images = {};
       let done = 0, stored = 0, failed = null;
@@ -145,7 +145,7 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
         while (queue.length && !failed && !closed) {
           const f = queue.shift(), opts = { signal, size: manifest[f], onBytes: n => { got[f] = n; report(); } };
           try {
-            if (/-hd\./.test(f)) { if (await prefetch(f, opts)) stored++; }
+            if (/-hd\.|\.mp4$/.test(f)) { if (await prefetch(f, opts)) stored++; }
             else { images[f.replace(/\.\w+$/, '')] = await loadImage(f, opts); stored++; }
             got[f] = manifest[f]; done++; report();
           } catch (e) { failed ||= new Error(`Could not load ${f}: ${e.message || e}. Check your connection and retry.`); }
@@ -153,9 +153,6 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
       }));
       if (closed) return;
       if (failed) throw failed;
-      // film pictures and sounds: the service worker keeps them; a miss here is not fatal
-      if (!lite) await Promise.all(['assets/space/rock1.jpg', ...['crust', 'mantle', 'outercore', 'innercore'].map(n => `assets/interior/${n}.jpg`), ...['clouds.webp', 'inside.jpg', 'fireball.jpg', 'spark.webp'].map(n => 'assets/skins/' + n),
-        'assets/sfx/approach.mp3', 'assets/sfx/blast.mp3'].map(u => fetch(u, { signal }).then(r => r.blob()).catch(() => {})));
 
       ui.step(2, 'Sending textures to the graphics card'); await frame();
       renderer?.dispose();
@@ -480,7 +477,7 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
           body.append(el('p', 'x-note', 'Artistic visualization: sizes are enlarged and time is compressed.'));
         }
         if (id === 'earth') actions.append(btn(toggles.field ? 'Hide magnetic field' : 'Show magnetic field', () => { toggles.field = !toggles.field; world.field.visible = toggles.field; if (toggles.field) cam.k = Math.max(cam.k, 2.4); renderPanel(id); }, 'primary'),
-          btn('Asteroid impact film (fiction)', () => playFilm()));
+          btn('Asteroid impact simulation', () => playFilm()));
         if (id === 'venus') {
           const bars = el('div', 'x-compbars');
           for (const [n, sun_, t] of [['Mercury', 100, 167], ['Venus', 28, 464], ['Earth', 15, 15]]) { const r = el('div'), i = el('i'); i.style.width = sun_ + '%'; r.append(el('span', '', `${n}: sunlight`), i, el('em', '', `${t} °C mean`)); bars.append(r); }
@@ -597,39 +594,22 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
     function closeSheet() { sheet.hidden = true; sheet.textContent = ''; compare = null; }
     function openCompare(tab) { endTour(); skipIntro(); openSheet('Compare worlds', inner => { compare = createCompare(inner, { getJd: () => time.jd, fly: id => select(id) }); compare.show(tab); }, 'wide'); }
 
-    // ---------- asteroid impact film ----------
+    // ---------- asteroid impact simulation ----------
     async function playFilm() {
       try {
-        toast('Preparing the film…', null, 0);
+        toast('Preparing the simulation…', null, 0);
         if (!film) {
           const { createImpact } = await import('../impact.js');
           if (closed) return;
-          const scene = filmScene = new T.Scene(), c = new T.PerspectiveCamera(40, canvas.clientWidth / canvas.clientHeight, .1, 900);
-          scene.background = new T.Color(0x000000);
-          scene.add(new T.AmbientLight(0x8899bb, .12), new T.PointLight(0xfff2df, 2.8, 0, 0));
-          const m = new T.Group(), globe = new T.Mesh(new T.SphereGeometry(.42, 96, 64), new T.MeshStandardMaterial({ map: world.bodies.earth.base?.map || world.bodies.earth.mat.uniforms.map.value, roughness: .95 }));
-          m.add(globe); m.position.set(11.2, 0, 0); m.rotation.z = .41; scene.add(m);
-          const sky = new T.Mesh(new T.SphereGeometry(400, 48, 32), new T.MeshBasicMaterial({ map: world.scene.children.find(o => o.renderOrder === -10).material.map, side: T.BackSide, color: new T.Color(1.4, 1.4, 1.5) })); scene.add(sky);
-          const g = document.createElement('canvas'); g.width = g.height = 256; const x = g.getContext('2d'), grad = x.createRadialGradient(128, 128, 0, 128, 128, 128);
-          [[0, '#fff'], [.25, '#fffb'], [.55, '#fff3'], [1, '#fff0']].forEach(([p, col]) => grad.addColorStop(p, col)); x.fillStyle = grad; x.fillRect(0, 0, 256, 256);
-          const manager = new T.LoadingManager();
-          let ready; const loaded = new Promise(r => { ready = r; }); manager.onLoad = () => ready(); setTimeout(ready, 12000);
-          const overlay = el('div', 'x-film'); root.append(overlay);
-          const made = createImpact(T, {
-            scene, cam: c, earth: { m, globe, rad: .42 }, wrap: overlay, signal,
-            hd: q.tier === 'hd', glowMap: new T.CanvasTexture(g), rockMap: new T.TextureLoader(manager).load('assets/space/rock1.jpg', t => t.colorSpace = T.SRGBColorSpace),
-            manager, when: Promise.resolve(),
-            onStart: () => { root.classList.add('cine'); overlay.classList.add('cine'); },
-            onEnd: () => { root.classList.remove('cine'); overlay.classList.remove('cine'); },
-          });
-          film = Object.assign(made, { camera: c, scene });
-          await loaded;
+          const made = await createImpact({ wrap: root, onStart: () => root.classList.add('cine'), onEnd: () => root.classList.remove('cine') });
+          if (closed) return made.destroy();
+          film ||= made;
+          if (film !== made) made.destroy();
         }
-        if (closed) return;
         toast('');
         endTour(); skipIntro(); closeSheet();
         film.play();
-      } catch (e) { console.error(e); toast('The film could not be loaded: ' + e.message, ['Retry', () => { film = null; playFilm(); }]); }
+      } catch (e) { console.error(e); toast('The simulation could not be loaded: ' + e.message, ['Retry', () => { film = null; playFilm(); }]); }
     }
     function endFilmIfAny() { if (film?.playing) film.finish(); }
 
@@ -677,7 +657,6 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
     canvas.addEventListener('pointermove', e => {
       const p = pointers.get(e.pointerId); if (!p) return;
       const dx = e.clientX - p[0], dy = e.clientY - p[1]; pointers.set(e.pointerId, [e.clientX, e.clientY]); moved += Math.abs(dx) + Math.abs(dy);
-      if (film?.playing) return film.orbit(dx, dy);
       if (pointers.size > 1) { const [a, b] = [...pointers.values()], gap = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch && gap) zoomBy(pinch / gap); pinch = gap; moved = 99; return; }
       rotate(dx, dy);
     }, { signal });
@@ -731,7 +710,6 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
       renderer.setSize(w, h);
       const c = world.camera; c.aspect = w / h;
       c.setViewOffset(w, h, wide ? offset : 0, wide ? 0 : offset, w, h);
-      if (film) { film.camera.aspect = w / h; film.camera.updateProjectionMatrix(); }
     }
 
     // keep motion smooth: draw fewer pixels when frames arrive late, sharpen again when there is room
@@ -752,8 +730,7 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
       if (document.hidden) return;
       smooth(raw);
       resize();
-      if (film?.playing) { film.update(dt); renderer.render(film.scene, film.camera); return; }
-      film?.update(dt);
+      if (film?.playing) return; // the simulation covers the whole screen
       if (time.playing) {
         const next = time.jd + time.dir * SPEEDS[time.speed][1] * dt;
         if (next < JD_MIN || next > JD_MAX) { time.playing = false; syncTime(); toast('The orbit model is only valid from 1800 to 2050, so time has stopped here.'); }
