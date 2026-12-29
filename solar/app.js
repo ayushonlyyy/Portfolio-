@@ -724,9 +724,11 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
       const w = root.clientWidth, h = root.clientHeight;
       if (!w || !h) return;
       // centre the world in the space the panel leaves free
-      const wide = w > 820 && h > 520, shown = !panel.hidden && !view?.holding && !root.classList.contains('cine');
-      const wantX = shown && wide && !panel.classList.contains('min') ? panel.offsetWidth / 2 : 0;
-      const wantY = shown && !wide && !panel.classList.contains('min') ? (w > h ? 0 : panel.offsetHeight / 2) : 0;
+      const sheet_ = view?.holding && root.querySelector('.x-opanel'), box = sheet_ || panel; // the close-up views have their own panel
+      const wide = sheet_ ? w > 820 || h <= 520 : w > 820 && h > 520;
+      const shown = (sheet_ || !panel.hidden) && !box.classList.contains('min') && !root.classList.contains('cine');
+      const wantX = shown && wide ? box.offsetWidth / 2 : 0;
+      const wantY = shown && !wide ? (!sheet_ && w > h ? 0 : box.offsetHeight / 2) : 0;
       offset += ((wide ? wantX : wantY) - offset) * .08;
       const key = `${w}x${h}:${offset.toFixed(0)}:${wide}`;
       if (key === sizeKey) return; sizeKey = key;
