@@ -195,6 +195,19 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
     const cam = { az: .5, el: .42, k: 1, target: 'sun', mode: 'system' }; // k = zoom multiplier
     let flight = null, settle = null, clock = 0, last = performance.now(), intro = null, panelTab = 'overview', tour = null, hdId = null, hdJob = null, hdFailed = null, idle = 0;
     world.sun.uniforms.setView(2); // real AIA 171 image by default
+    // close-up views added by orbits.js: they borrow the camera and give it back
+    let view = null, frameHook = null, wasPlaying = false, paused = false;
+    function enterView(v) {
+      if (!root.classList.contains('viewing')) wasPlaying = time.playing; // keep the first value when switching objects
+      skipIntro(); endTour(); closeSheet(); menu.hidden = true; settle = null; say(null);
+      view = v; time.playing = false; syncTime(); root.classList.add('viewing');
+      world.setFill(v.body ? .55 : toggles.fill ? .55 : 0);
+    }
+    function leaveView() {
+      if (!view?.holding) return;
+      view.back(); root.classList.remove('viewing');
+      time.playing = wasPlaying; syncTime(); world.setFill(toggles.fill ? .55 : 0);
+    }
     const toggles = { labels: true, orbits: true, belts: true, comets: true, craft: true, fill: false, field: false, euv: 2, radar: false };
 
     const hud = el('div', 'x-hud'), labelLayer = el('div', 'x-labels');
@@ -254,6 +267,7 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
       for (const t of CREDITS) s.append(el('p', '', t));
       for (const [label, url] of SOURCES) { const a = el('a', '', label); a.href = url; a.target = '_blank'; a.rel = 'noopener'; const p = el('p'); p.append(a); s.append(p); }
       s.append(el('p', 'x-note', 'Planet positions use JPL’s approximate elements (1800–2050). Moon phases other than Earth’s, belt particles, comet tails and all solar activity are illustrative. Sunlight is not dimmed with distance, so outer worlds stay visible. Voyager flyby dates and distances are from NASA/JPL-based sources; their paths between flybys are approximate and the models are simplified.'));
+      s.append(el('p', 'x-note', 'Missions: spacecraft facts and their dated sources are shown with each craft. Apophis and 3I/ATLAS elements are JPL solutions as listed by the International Asteroid Warning Network. Spacecraft orbits are illustrative. Landing photographs: NASA, ISRO and NASA/JPL-Caltech.'));
     }));
     menu.append(creditsBtn);
 
@@ -317,6 +331,7 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
 
     function select(id, { quiet } = {}) {
       if (!byId[id] && !craftById[id]) return;
+      leaveView();
       lastTarget = id; endFilmIfAny(); skipIntro(); closeSheet();
       if (world.cut) world.setCut(null, false);
       const b = byId[id] || craftById[id];
@@ -345,12 +360,13 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
       idle = 0;
     }
     function goHome() {
-      lastTarget = null;
+      leaveView(); lastTarget = null;
       endFilmIfAny(); endTour(); skipIntro(); closeSheet(); if (world.cut) world.setCut(null, false); dropDetail();
       flyTo('sun', 'system', { el: .5 }); panel.hidden = true; kicker.textContent = 'Sol system'; name.textContent = 'Overview';
       chips.forEach(c => c.setAttribute('aria-current', false)); say(null);
     }
     function resetView() {
+      leaveView();
       if (cam.mode === 'system') flyTo('sun', 'system', { az: .5, el: .5 }, 1.4);
       else flyTo(cam.target, 'body', { az: sunSide(cam.target), el: .18 }, 1.4);
     }
@@ -584,7 +600,7 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
       select(id, { quiet: true }); panelTab = tab; renderPanel(id); panel.classList.add('min');
       say(text, 1e9); tCount.textContent = `${i + 1} / ${TOUR.length}`; speak();
     }
-    function startTour() { skipIntro(); tour = { i: 0, t: 0 }; tourBar.hidden = false; root.classList.add('touring'); relabel(bTour, 'End tour'); stepTour(0); }
+    function startTour() { leaveView(); skipIntro(); tour = { i: 0, t: 0 }; tourBar.hidden = false; root.classList.add('touring'); relabel(bTour, 'End tour'); stepTour(0); }
     function endTour() { if (!tour) return; tour = null; tourBar.hidden = true; root.classList.remove('touring'); relabel(bTour, 'Guided tour'); panel.classList.remove('min'); say(null); try { speechSynthesis.cancel(); } catch {} }
 
     // ---------- comparisons and sheets ----------
@@ -595,11 +611,12 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
       const inner = el('div', 'x-sbody'); sheet.append(head, inner); fill(inner); menu.hidden = true; x.focus({ preventScroll: true });
     }
     function closeSheet() { sheet.hidden = true; sheet.textContent = ''; compare = null; }
-    function openCompare(tab) { endTour(); skipIntro(); openSheet('Compare worlds', inner => { compare = createCompare(inner, { getJd: () => time.jd, fly: id => select(id) }); compare.show(tab); }, 'wide'); }
+    function openCompare(tab) { leaveView(); endTour(); skipIntro(); openSheet('Compare worlds', inner => { compare = createCompare(inner, { getJd: () => time.jd, fly: id => select(id) }); compare.show(tab); }, 'wide'); }
 
     // ---------- asteroid impact simulation ----------
     async function playFilm() {
       if (root.querySelector('.sim-cover')) return;
+      leaveView();
       const cover = el('div', 'sim-cover', 'Preparing the simulation…'); root.append(cover);
       try {
         if (!film) {
@@ -657,8 +674,8 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
     // ---------- input ----------
     const pointers = new Map(); let moved = 0, pinch = 0;
     const touched = () => { skipIntro(); settle = null; idle = 0; menu.hidden = true; };
-    const zoomBy = f => { const [lo, hi] = limits(); cam.k = clamp(cam.k * f, lo, hi); };
-    const rotate = (dx, dy) => { cam.az -= dx * .0055; cam.el = clamp(cam.el + dy * .0045, -1.45, 1.45); if (flight) { flight.az0 = flight.az1 = cam.az; flight.el0 = flight.el1 = cam.el; } };
+    const zoomBy = f => { if (view?.holding) return view.zoom(f); const [lo, hi] = limits(); cam.k = clamp(cam.k * f, lo, hi); };
+    const rotate = (dx, dy) => { if (view?.holding) return view.rotate(dx, dy); cam.az -= dx * .0055; cam.el = clamp(cam.el + dy * .0045, -1.45, 1.45); if (flight) { flight.az0 = flight.az1 = cam.az; flight.el0 = flight.el1 = cam.el; } };
     canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); pointers.set(e.pointerId, [e.clientX, e.clientY]); if (pointers.size === 1) moved = 0; pinch = 0; touched(); }, { signal });
     canvas.addEventListener('pointermove', e => {
       const p = pointers.get(e.pointerId); if (!p) return;
@@ -667,7 +684,7 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
       rotate(dx, dy);
     }, { signal });
     const up = e => {
-      if (e.type === 'pointerup' && pointers.size === 1 && moved < 8 && !film?.playing) {
+      if (e.type === 'pointerup' && pointers.size === 1 && moved < 8 && !film?.playing && !view?.holding) {
         const box = canvas.getBoundingClientRect(), f = world.camera.projectionMatrix.elements[5] * box.height / 2;
         let best = Infinity, hit = null;
         for (const b of [...ALL, ...CRAFT]) {
@@ -684,7 +701,7 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
     canvas.addEventListener('pointerup', up, { signal }); canvas.addEventListener('pointercancel', up, { signal });
     canvas.addEventListener('wheel', e => { e.preventDefault(); touched(); zoomBy(Math.exp(clamp(e.deltaY, -120, 120) * .0016)); }, { passive: false, signal });
     addEventListener('keydown', e => {
-      if (e.key === 'Escape') { if (film?.playing) film.finish(); else if (!sheet.hidden) closeSheet(); else if (!menu.hidden) menu.hidden = true; else if (!document.fullscreenElement) close(); return; }
+      if (e.key === 'Escape') { if (film?.playing) film.finish(); else if (!sheet.hidden) closeSheet(); else if (!menu.hidden) menu.hidden = true; else if (view?.holding) leaveView(); else if (!document.fullscreenElement) close(); return; }
       if (e.key === 'Tab') { const f = [...root.querySelectorAll('button,select,input,a[href]')].filter(n => n.offsetParent && !n.disabled); if (!f.length) return;
         const i = f.indexOf(document.activeElement), next = e.shiftKey ? (i <= 0 ? f.length - 1 : i - 1) : (i + 1) % f.length; e.preventDefault(); f[next].focus(); return; }
       if (/INPUT|SELECT|BUTTON|A/.test(document.activeElement?.tagName)) return;
@@ -707,7 +724,7 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
       const w = root.clientWidth, h = root.clientHeight;
       if (!w || !h) return;
       // centre the world in the space the panel leaves free
-      const wide = w > 820 && h > 520, shown = !panel.hidden && !root.classList.contains('cine');
+      const wide = w > 820 && h > 520, shown = !panel.hidden && !view?.holding && !root.classList.contains('cine');
       const wantX = shown && wide && !panel.classList.contains('min') ? panel.offsetWidth / 2 : 0;
       const wantY = shown && !wide && !panel.classList.contains('min') ? (w > h ? 0 : panel.offsetHeight / 2) : 0;
       offset += ((wide ? wantX : wantY) - offset) * .08;
@@ -737,7 +754,7 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
       pace += (Math.min(now - seen, 50) - pace) * .05; seen = now;
       if (pace < 9.5 && (odd = !odd)) return;
       const raw = (now - last) / 1000, dt = Math.min(raw, .05); last = now; clock += dt;
-      if (document.hidden) return;
+      if (document.hidden || paused) return;
       smooth(raw);
       resize();
       if (film?.playing) return; // the simulation covers the whole screen
@@ -769,7 +786,8 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
         currentOrigin.copy(target.pos);
         currentDist += (distance() - currentDist) * Math.min(1, dt * 10);
         if (settle) { settle.wait -= dt; const k = Math.min(1, dt * .55); cam.az += (settle.az - cam.az) * k; cam.el += (settle.el - cam.el) * k; if (settle.wait < -4) settle = null; }
-        if (cam.mode === 'body') { idle += dt; if (idle > .2) loadDetail(cam.target); }
+        if (view?.holding && view.body) loadDetail(view.body);
+        else if (cam.mode === 'body' && !view) { idle += dt; if (idle > .2) loadDetail(cam.target); }
       }
       const c = world.camera, R = target.r;
       c.position.set(Math.sin(cam.az) * Math.cos(cam.el), Math.sin(cam.el), Math.cos(cam.az) * Math.cos(cam.el)).multiplyScalar(currentDist);
@@ -779,6 +797,7 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
       world.update(time.jd, currentOrigin, calm && cam.target !== 'sun' ? 0 : dt, calm ? clock * .15 : clock, cam.target);
       if (cam.target === 'sun' && cam.mode === 'body' && !calm && !tour && !world.cut && !flight) world.sun.watch(dt);
       root.sound?.near(cam.target === 'sun' ? world.visRadius(byId.sun) / c.position.distanceTo(world.sun.group.position) : 0);
+      if (frameHook && !frameHook(dt, calm) && view) { view = null; if (cam.mode === 'system') dropDetail(); }
       renderer.render(world.scene, c);
       if (++tick % 2 === 0) placeLabels(canvas.clientWidth, canvas.clientHeight);
       // interface
@@ -801,8 +820,10 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
         else if (!calm) { intro = { t: 0 }; root.classList.add('intro'); hud.append(skipBtn); skipBtn.focus({ preventScroll: true }); }
         root.dataset.ready = 'true';
         // hooks used by the automated tests
+        root.x = { world, time, cam, renderer, signal, select, goHome, openCompare, playFilm, startTour, enter: enterView, leave: leaveView,
+          hook: f => { frameHook = f; }, pause: v => { paused = v; },
+          get film() { return film; }, get hd() { return hdId; }, get flying() { return !!flight; }, get viewing() { return !!view?.holding; } };
         import('./extras.js').then(x => x.addMissions(root, T)).then(async m => (await import('./orbits.js')).addOrbits(root, T, root.x, m)).catch(e => console.error('Missions panel', e));
-        root.x = { world, time, cam, renderer, select, goHome, openCompare, playFilm, startTour, get film() { return film; }, get hd() { return hdId; }, get flying() { return !!flight; } };
       },
     };
   }

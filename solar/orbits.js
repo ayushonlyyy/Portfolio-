@@ -1,124 +1,219 @@
-// Places spacecraft, landing sites and two visitors in the live scene. Spacecraft orbits are illustrative
-// (sizes and speed changed, real inclinations); Apophis and 3I/ATLAS use heliocentric elements from JPL.
+// Places spacecraft, landing sites and two visitors in the live scene, and flies the camera to them and back.
+// Spacecraft orbits are illustrative (sizes, speed and orbit orientation changed; tilt to the equator is real).
+// Apophis and 3I/ATLAS use two-body heliocentric elements from JPL solutions.
+import { MISSIONS, infoHtml } from './missions.js';
+import { dispose, fitBox } from './extras.js';
 const D = Math.PI / 180;
-// name, model, host, size (body radii), eccentricity, inclination°, real period (min), colour, agency, launch, note
+// name, host, size (Earth radii as drawn), eccentricity, inclination°, node° (illustrative), period (min), colour, orbit note
 const CRAFT = [
-  ['ISS', 'iss', 'earth', 1.18, 0, 51.6, 93, '#6fd3ff', 'NASA, Roscosmos, ESA, JAXA, CSA', '20 November 1998 (first module)', 'Crewed laboratory, about 400 km up.'],
-  ['Tiangong', 'tiangong', 'earth', 1.27, 0, 41.5, 92, '#ff8a6b', 'CMSA (China)', '29 April 2021 (first module)', 'China’s crewed space station.'],
-  ['Hubble', 'hubble', 'earth', 1.37, 0, 28.5, 95, '#ffd166', 'NASA, ESA', '24 April 1990', 'Ultraviolet, visible and near-infrared observatory.'],
-  ['Fermi', 'fermi', 'earth', 1.48, 0, 25.6, 96, '#c59bff', 'NASA with partners', '11 June 2008', 'Surveys the gamma-ray sky.'],
-  ['Chandra', 'chandra', 'earth', 2.9, .7, 60, 3810, '#7dffa0', 'NASA', '23 July 1999', 'X-ray observatory on a long, elliptical orbit. Its real tilt changes over the years.'],
-  ['James Webb', 'webb', 'l2', 1.1, 0, 30, 262800, '#ffb347', 'NASA, ESA, CSA', '25 December 2021', 'Infrared telescope on a wide halo orbit around Sun–Earth L2.'],
-  ['Roman', 'roman', 'l2', .7, 0, -30, 262800, '#ff7ad9', 'NASA', null, 'Wide-field infrared telescope designed for an orbit around Sun–Earth L2.'],
+  ['ISS', 'earth', 1.2, 0, 51.6, 0, 93, '#6fd3ff', 'Circular low orbit, 51.6° tilt. Height is exaggerated.'],
+  ['Tiangong', 'earth', 1.15, 0, 41.5, 140, 92, '#ff8a6b', 'Circular low orbit, 41.5° tilt. Height is exaggerated.'],
+  ['Hubble', 'earth', 1.32, 0, 28.5, 60, 95, '#ffd166', 'Circular low orbit, 28.5° tilt. Height is exaggerated.'],
+  ['Fermi', 'earth', 1.4, 0, 25.6, 220, 96, '#c59bff', 'Circular low orbit, 25.6° tilt. Height is exaggerated.'],
+  ['Chandra', 'earth', 3.8, .65, 60, 300, 3810, '#7dffa0', 'Highly elliptical orbit of about 63.5 hours. The real ellipse is far larger and longer, and its tilt changes over the years.'],
+  ['James Webb', 'l2', .42, 0, 0, 0, 0, '#ffb347', 'Wide halo orbit around Sun–Earth L2, taking about six months.'],
+  ['Roman', 'l2', .26, 0, 0, 0, 0, '#ff7ad9', 'Orbit around Sun–Earth L2. The shape drawn here is schematic.'],
 ];
+// name, body, latitude, east longitude, photo, note
 const SITES = [['Apollo 11', 'moon', .674, 23.473, 'apollo11.jpg', 'NASA · 20 July 1969 · Sea of Tranquility. First crewed Moon landing.'],
   ['Chandrayaan-3', 'moon', -69.37, 32.35, 'chandrayaan3.jpg', 'ISRO · 23 August 2023 · Vikram landed near the south pole.'],
   ['Perseverance', 'mars', 18.44, 77.45, 'perseverance.png', 'NASA · 18 February 2021 · Jezero crater. Studies rocks for signs of ancient life.']];
-// name, q (AU), e, i, node, peri, perihelion time (JD), colour, shown from/to (JD), note
-const VISITORS = [['Apophis', .92238 * (1 - .19115), .19115, 3.34, 203.904, 126.672, 2460719.353, '#ff5d5d', 2460719, 2461060, 'Passes about 32,000 km above Earth on 13 April 2029 and will not hit. The line is its orbit before that flyby; Earth’s gravity will then change it.'],
-  ['3I/ATLAS', 1.35606, 6.13737, 175.113, 322.153, 128.012, 2460977.983, '#8fffe0', 2460700, 2461900, 'Interstellar comet, closest to the Sun on 29 October 2025 (1.36 AU). It is leaving the Solar System. Small non-gravitational forces are ignored.']];
-function helio([, q, e, i, node, peri, tp], jd) {
+const FLYBY = 2462240; // JD of 13 April 2029
+// name, q (AU), e, i, node, peri, perihelion time (JD), colour, path from/to (JD), note
+const VISITORS = [['Apophis', .92238 * (1 - .19115), .19115, 3.34, 203.904, 126.672, 2460719.353, '#ff5d5d', 2460719, 2461043, 'Passes about 32,000 km above Earth on 13 April 2029 and will not hit.<br><small>Elements: JPL solution 218, epoch 17 October 2024, as listed by IAWN. The path is the orbit before the 2029 flyby. Earth’s gravity will change it, so after that date the object is not drawn. Planetary pulls are ignored.</small>'],
+  ['3I/ATLAS', 1.356062963, 6.13737, 175.11289, 322.15272, 128.01208, 2460977.983, '#8fffe0', 2460700, 2461900, 'Interstellar comet, closest to the Sun on 29 October 2025 (1.36 AU). It is leaving the Solar System.<br><small>Elements: JPL solution 29, epoch 2460882.5 (late July 2025), as listed by IAWN. Later solutions differ slightly. Outgassing forces are ignored, so the position drifts from the real one.</small>']];
+// position in scene axes (x, ecliptic north, -y), AU
+export function helio([, q, e, i, node, peri, tp], jd) {
   const a = q / Math.abs(1 - e), M = .01720209895 / a ** 1.5 * (jd - tp);
   let x, y;
   if (e < 1) { let E = M; for (let k = 0; k < 12; k++) E -= (E - e * Math.sin(E) - M) / (1 - e * Math.cos(E)); x = a * (Math.cos(E) - e); y = a * Math.sqrt(1 - e * e) * Math.sin(E); }
   else { let H = Math.asinh(M / e); for (let k = 0; k < 30; k++) H -= (e * Math.sinh(H) - H - M) / (e * Math.cosh(H) - 1); x = a * (e - Math.cosh(H)); y = a * Math.sqrt(e * e - 1) * Math.sinh(H); }
   const c = Math.cos(peri * D), s = Math.sin(peri * D), u = x * c - y * s, v = x * s + y * c, cn = Math.cos(node * D), sn = Math.sin(node * D), ci = Math.cos(i * D);
-  return [u * cn - v * sn * ci, u * sn + v * cn * ci, v * Math.sin(i * D)];
+  return [u * cn - v * sn * ci, v * Math.sin(i * D), -(u * sn + v * cn * ci)];
 }
-export function addOrbits(root, T, { world, time }, missions) {
-  const { scene, bodies, camera } = world, V = () => new T.Vector3(), group = new T.Group(); scene.add(group);
-  const css = 'background:rgba(8,10,18,.88);border:1px solid rgba(255,255,255,.22);color:#fff;border-radius:10px;padding:6px 10px;cursor:pointer';
-  const el = (tag, style, html = '') => { const n = document.createElement(tag); n.style.cssText = style; n.innerHTML = html; root.append(n); return n; };
-  const layer = el('div', 'position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:6');
-  const toggle = el('button', css + ';position:absolute;right:8px;top:calc(22% + 46px);z-index:8', 'Orbits');
-  const menu = el('div', css + ';position:absolute;right:8px;top:18%;z-index:9;display:none;max-height:52%;overflow:auto;cursor:auto;font-size:13px');
-  const panel = el('div', css + ';position:absolute;left:8px;right:8px;bottom:8px;max-width:420px;margin:auto;z-index:10;display:none;max-height:45%;overflow:auto;cursor:auto;font-size:13px;line-height:1.5');
-  const tag = (text, colour, pick) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.style.cssText = `position:absolute;transform:translate(-50%,-140%);pointer-events:auto;background:rgba(0,0,0,.6);border:1px solid ${colour};color:${colour};border-radius:8px;font-size:11px;padding:3px 7px;white-space:nowrap`; b.onclick = pick; layer.append(b); return b; };
+export function addOrbits(root, T, app, missions) {
+  const { world, time } = app, { scene, bodies, camera } = world, V = () => new T.Vector3(), group = new T.Group(); scene.add(group);
+  const css = 'background:rgba(8,10,18,.9);border:1px solid rgba(255,255,255,.22);color:#fff;border-radius:10px;padding:6px 10px;cursor:pointer';
+  const el = (tag, cls, style, html = '') => { const n = document.createElement(tag); n.className = cls; n.style.cssText = style; n.innerHTML = html; root.append(n); return n; };
+  const layer = el('div', 'x-olayer', 'position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:1');
+  root.querySelector('.x-hud').before(layer); // under the toolbar and panels
+  const toggle = document.createElement('button'); toggle.type = 'button'; toggle.className = 'x-tool x-extra'; toggle.textContent = 'Orbits';
+  root.querySelector('.x-tools').prepend(toggle);
+  const menu = el('div', 'x-omenu', css + ';position:absolute;z-index:9;display:none;overflow:auto;cursor:auto;font-size:13px');
+  const panel = el('div', 'x-opanel', css + ';position:absolute;z-index:10;display:none;overflow:auto;cursor:auto;font-size:13px;line-height:1.5');
+  const tag = (text, colour, pick) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.style.cssText = `position:absolute;left:0;top:0;display:none;pointer-events:auto;min-height:26px;padding:2px 7px;background:rgba(0,0,0,.65);border:1px solid ${colour};color:${colour};border-radius:8px;font-size:11px;white-space:nowrap`; b.onclick = pick; layer.append(b); return b; };
   const line = (colour, n) => { const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(n * 3), 3)); const l = new T.Line(g, new T.LineBasicMaterial({ color: colour, transparent: true, opacity: .55, depthWrite: false })); l.frustumCulled = false; group.add(l); return l; };
   const dot = colour => { const m = new T.Mesh(new T.SphereGeometry(1, 10, 8), new T.MeshBasicMaterial({ color: colour })); group.add(m); return m; };
-  let focus = null, model = null, spin = 0, drag = null, blend = 0;
   const light = new T.HemisphereLight(0xffffff, 0x333344, 2.2); light.visible = false; group.add(light);
-  const release = () => { focus = null; blend = 0; panel.style.display = 'none'; light.visible = false; if (model) { group.remove(model); model.traverse(o => { o.geometry?.dispose(); o.material?.dispose?.(); }); model = null; } };
-  const open = (item, html) => {
-    release(); focus = item; panel.style.display = 'block';
-    panel.innerHTML = `<b>${item.name}</b><br>${html}<br><button type="button" data-back style="${css};margin-top:6px">Return to Solar System view</button>`;
-    panel.querySelector('[data-back]').onclick = () => { release(); world.onReturn?.(); };
+  const holder = new T.Group(); holder.visible = false; group.add(holder); // the close-up spacecraft model
+
+  // ---------- selection and camera ----------
+  // The explorer keeps computing its own camera underneath. We blend from that live view to the
+  // selected object and back again, so Return always lands exactly where the visitor was.
+  let focus = null, blend = 0, dir = 0, token = 0, turn = { x: 0, y: 0 }, zoom = 1;
+  const view = {
+    holding: false, body: null,
+    rotate(dx, dy) { turn.x += dx * .008; turn.y = Math.max(-1.2, Math.min(1.2, turn.y + dy * .006)); },
+    zoom(f) { zoom = Math.max(.6, Math.min(3, zoom * f)); },
+    back() { view.holding = false; view.body = null; dir = -1; token++; panel.style.display = 'none'; },
   };
+  const unload = () => { dispose(holder); holder.clear(); holder.visible = false; light.visible = false; };
+  const open = async (item, html) => {
+    menu.style.display = 'none';
+    unload(); focus = item; dir = 1; turn = { x: 0, y: 0 }; zoom = 1;
+    const mine = ++token;
+    view.holding = true; view.body = item.body || null;
+    app.enter(view);
+    panel.style.display = 'block'; panel.scrollTop = 0;
+    panel.innerHTML = `<button type="button" data-back style="${css};float:right;margin:0 0 6px 8px">Return to Solar System view</button>${html}`;
+    panel.querySelector('[data-back]').onclick = () => app.leave();
+    if (item.photo) {
+      const img = document.createElement('img'); img.alt = item.name; img.style.cssText = 'display:block;width:100%;border-radius:8px;margin-top:6px'; panel.append(img);
+      try {
+        const url = URL.createObjectURL(await missions.saved('assets/missions/' + item.photo));
+        img.onload = img.onerror = () => URL.revokeObjectURL(url); img.src = url;
+      } catch (e) { img.replaceWith('The photograph could not be loaded: ' + e.message); }
+    }
+    if (item.c) {
+      const note = document.createElement('p'); note.textContent = 'Loading 3D model…'; panel.append(note);
+      try {
+        const model = await missions.load(MISSIONS[item.name].file);
+        if (mine !== token) return dispose(model);
+        const b = fitBox(T, model), size = b.getSize(V()), fit = 1 / Math.max(size.x, size.y, size.z);
+        model.scale.multiplyScalar(fit); model.position.sub(b.getCenter(V()).multiplyScalar(fit));
+        holder.add(model); holder.visible = true; light.visible = true; note.textContent = 'Drag to rotate the model, pinch or scroll to zoom.';
+      } catch (e) { console.error(e); if (mine === token) note.textContent = 'The 3D model could not be loaded: ' + e.message; }
+    }
+  };
+
   const items = [];
-  CRAFT.forEach(c => {
-    const [name, file, host, size, e, inc, period, colour, agency, launch, note] = c;
-    const it = { name, c, on: true, path: true, pos: V(), line: line(colour, 129), mark: dot(colour), arrow: dot('#ffffff'), phase: items.length * 1.3 };
-    it.label = tag(name, colour, async () => {
-      open(it, `${agency}${launch ? ' · launched ' + launch : ''}<br>${note}<br><small>Orbit shown is illustrative, not to scale. Drag to rotate the model.</small>`);
-      try { const m = await missions.load(file + '.glb'); if (focus !== it) return; model = m; group.add(m); light.visible = true; } catch (err) { console.error(err); }
-    });
+  CRAFT.forEach((c, i) => {
+    const [name, , , , , , , colour, orbit] = c;
+    const it = { name, c, on: true, path: true, pos: V(), line: line(colour, 129), mark: dot(colour), arrow: dot('#ffffff'), phase: i * 1.3 };
+    it.pick = () => open(it, `${infoHtml(name)}<p><small>${orbit} The orbit shown is illustrative: not to scale, and the position is not live.</small></p>`);
+    it.label = tag(name, colour, it.pick);
     items.push(it);
   });
   SITES.forEach(([name, body, lat, lon, photo, note]) => {
-    const it = { name, body, on: true, pos: V(), mark: dot('#ffcc33'), local: new T.Vector3(Math.cos(lat * D) * Math.cos(lon * D), Math.sin(lat * D), -Math.cos(lat * D) * Math.sin(lon * D)) };
-    it.label = tag(name, '#ffcc33', async () => {
-      open(it, `${note}<br>${Math.abs(lat)}° ${lat < 0 ? 'S' : 'N'}, ${lon}° E <small>(the marker is illustrative)</small><br><img alt="${name}" style="width:100%;border-radius:8px;margin-top:6px">`);
-      const url = URL.createObjectURL(await missions.saved('assets/missions/' + photo)), img = panel.querySelector('img'); if (img) { img.onload = () => URL.revokeObjectURL(url); img.src = url; }
-    });
+    const it = { name, body, photo, on: true, pos: V(), mark: dot('#ffcc33'), local: new T.Vector3(Math.cos(lat * D) * Math.cos(lon * D), Math.sin(lat * D), -Math.cos(lat * D) * Math.sin(lon * D)) };
+    it.pick = () => open(it, `<b>${name}</b><br>${note}<br>${Math.abs(lat)}° ${lat < 0 ? 'S' : 'N'}, ${lon}° E<br><small>Marker placed from published coordinates on a global map, so expect some offset. Time is paused and the study light is on so the site can be seen.</small>`);
+    it.label = tag(name, '#ffcc33', it.pick);
     items.push(it);
   });
   VISITORS.forEach(v => {
-    const it = { name: v[0], v, on: true, path: true, pos: V(), line: line(v[7], 257), mark: dot(v[7]) };
-    it.label = tag(v[0], v[7], () => open(it, v[10]));
+    const it = { name: v[0], v, on: true, path: true, pos: V(), line: line(v[7], 257), mark: dot(v[7]), mode: null };
+    it.pick = () => open(it, `<b>${v[0]}</b><br>${v[10]}`);
+    it.label = tag(v[0], v[7], it.pick);
     items.push(it);
   });
-  menu.innerHTML = items.map((it, i) => `<div>${it.name} <label><input type="checkbox" checked data-i="${i}" data-k="on">show</label>${it.line ? ` <label><input type="checkbox" checked data-i="${i}" data-k="path">path</label>` : ''}</div>`).join('');
+  menu.innerHTML = items.map((it, i) => `<div style="display:flex;gap:10px;align-items:center;margin:2px 0"><button type="button" data-go="${i}" style="${css};flex:1;text-align:left">${it.name}</button><label><input type="checkbox" checked data-i="${i}" data-k="on"> show</label><label style="min-width:52px">${it.line ? `<input type="checkbox" checked data-i="${i}" data-k="path"> path` : ''}</label></div>`).join('');
   menu.onchange = e => { const t = e.target; items[+t.dataset.i][t.dataset.k] = t.checked; };
+  menu.onclick = e => { const b = e.target.closest('[data-go]'); if (!b) return; const i = +b.dataset.go, it = items[i];
+    if (!it.on) { it.on = true; menu.querySelector(`[data-i="${i}"][data-k="on"]`).checked = true; }
+    it.pick(); };
   toggle.onclick = () => { menu.style.display = menu.style.display === 'none' ? 'block' : 'none'; };
-  const canvas = root.querySelector('canvas');
-  canvas.addEventListener('pointerdown', e => { if (focus) drag = e.clientX; });
-  addEventListener('pointerup', () => { drag = null; });
-  canvas.addEventListener('pointermove', e => { if (drag !== null) { spin += (e.clientX - drag) * .01; drag = e.clientX; } });
-  const a = V(), b = V(), c = V(), n = V(), p = V(), want = V(), eye = V(), look = V(), helioScene = (au, out) => (world.mapHelio(au, out), out.add(bodies.sun.group.position));
-  const before = scene.onBeforeRender;
-  scene.onBeforeRender = (r, s, cam, t) => {
-    before?.(r, s, cam, t);
-    if (!root.isConnected || cam !== camera) return;
-    const E = bodies.earth, now = performance.now() / 1000, jd = time.jd, w = canvas.clientWidth, h = canvas.clientHeight;
-    const l2 = c.copy(E.group.position).sub(bodies.sun.group.position).normalize().multiplyScalar(E.r * 7).add(E.group.position);
+  root.querySelector('canvas').addEventListener('pointerdown', () => { menu.style.display = 'none'; }, { signal: app.signal });
+
+  // ---------- per frame ----------
+  const a = V(), b = V(), n = V(), p = V(), l2 = V(), sunward = V(), e1 = V(), e2 = V(), want = V(), look = V(), d0 = V(), d1 = V(), yaw = new T.Quaternion(), up = V().set(0, 1, 0), q0 = new T.Quaternion(), q1 = new T.Quaternion();
+  const apparent = () => { const s = camera.aspect < 1 ? 1 / Math.max(camera.aspect, .5) : 1; return s; };
+  function place(now) {
+    const E = bodies.earth, jd = time.jd, Sun = bodies.sun.group.position;
+    // Sun–Earth L2: about 1.5 million km beyond Earth; kept clear of the enlarged planet in compressed views
+    sunward.copy(E.pos).normalize(); // Earth's heliocentric direction, away from the Sun
+    const trueL2 = world.mode === 'explorer' ? 0 : E.pos.length() * .01001, dist = Math.max(trueL2, E.r * 12);
+    l2.copy(sunward).multiplyScalar(dist).add(E.group.position);
+    e1.crossVectors(up, sunward).normalize(); e2.crossVectors(sunward, e1);
+    for (const it of items) {
+      if (it.c) {
+        const [, host, size, e, inc, node, period] = it.c;
+        if (host === 'l2') {
+          const at = (M, out) => out.copy(l2).addScaledVector(e1, dist * size * Math.cos(M)).addScaledVector(e2, dist * size * .7 * Math.sin(M));
+          const M = it.phase + now * 6.283 / 120; it.centre = l2; it.reach = Math.max(E.r * 45, dist * 4);
+          at(M, it.pos); at(M + .2, it.arrow.position); trace(it, k => at(k * 6.283, p), 128);
+        } else {
+          n.copy(E.pole).normalize(); a.set(1, 0, 0).addScaledVector(n, -n.x).normalize().applyAxisAngle(n, node * D); b.crossVectors(n, a);
+          b.multiplyScalar(Math.cos(inc * D)).addScaledVector(n, Math.sin(inc * D)); // tilt against the equator
+          const at = (M, out) => { let K = M; for (let k = 0; k < 24; k++) K -= (K - e * Math.sin(K) - M) / (1 - e * Math.cos(K));
+            return out.copy(E.group.position).addScaledVector(a, E.r * size * (Math.cos(K) - e)).addScaledVector(b, E.r * size * Math.sqrt(1 - e * e) * Math.sin(K)); };
+          const M = it.phase + now * 6.283 / Math.min(200, period / 4); it.centre = E.group.position; it.reach = E.r * 45;
+          at(M, it.pos); at(M + .25, it.arrow.position); trace(it, k => at(k * 6.283, p), 128);
+        }
+        it.arrow.scale.setScalar(E.r * .008);
+      } else if (it.v) {
+        const [, , , , , , , , from, to] = it.v;
+        world.mapHelio(helio(it.v, jd), it.pos).add(Sun);
+        it.line.position.copy(Sun);
+        if (it.mode !== world.mode) { it.mode = world.mode; trace(it, k => world.mapHelio(helio(it.v, from + (to - from) * k), p), 256); }
+      } else {
+        const body = bodies[it.body];
+        if (focus === it) body.group.visible = true; // moons are not drawn from far away
+        body.mesh.updateWorldMatrix(true, false); it.pos.copy(it.local).multiplyScalar(1.004).applyMatrix4(body.mesh.matrixWorld);
+      }
+    }
+  }
+  function trace(it, at, count) { const arr = it.line.geometry.attributes.position; for (let k = 0; k <= count; k++) at(k / count).toArray(arr.array, k * 3); arr.needsUpdate = true; }
+
+  function frame(dt, still) {
+    const k0 = blend; blend = still ? (dir > 0 ? 1 : 0) : Math.max(0, Math.min(1, blend + dir * dt / 1.6));
+    if (!blend && dir < 0) { focus = null; unload(); return false; }
+    if (!focus) return false;
+    const E = bodies.earth, s = blend * blend * (3 - 2 * blend), wide = apparent();
+    // where the close-up camera wants to be: an offset from the selected object
+    look.copy(focus.pos);
+    if (focus.body) {
+      const body = bodies[focus.body];
+      want.copy(focus.pos).sub(body.group.position).normalize();
+    } else if (focus.c) want.copy(focus.pos).sub(E.group.position).normalize();
+    else want.copy(focus.pos).sub(bodies.sun.group.position).normalize().addScaledVector(up, .9).normalize();
+    let range;
+    if (focus.body) {
+      a.crossVectors(up, want).normalize(); want.applyAxisAngle(up, -turn.x).applyAxisAngle(a, -turn.y); range = bodies[focus.body].r * 1.3 * zoom * wide;
+    } else if (focus.c) {
+      range = E.r * .2 * zoom * wide;
+      holder.position.copy(focus.pos); holder.scale.setScalar(E.r * .09); holder.rotation.set(turn.y + .25, turn.x - .6, 0); light.position.copy(focus.pos);
+    } else range = Math.max(bodies.sun.r * 8, focus.pos.distanceTo(bodies.sun.group.position) * 1.1) * zoom * wide;
+
+    const r0 = camera.position.length(); d0.copy(camera.position).divideScalar(r0); d1.copy(want);
+    q0.identity(); q1.setFromUnitVectors(d0, d1); q0.slerp(q1, s);
+    const r = Math.exp(Math.log(r0) * (1 - s) + Math.log(range) * s);
+    const lead = Math.min(1, blend * 1.25), sl = lead * lead * (3 - 2 * lead);
+    look.multiplyScalar(sl); // the app always looks at the origin
+    camera.position.copy(d0).applyQuaternion(q0).multiplyScalar(r).add(look);
+    for (const id of ['sun', 'earth', 'moon', 'mars']) { // never fly through a world
+      const body = bodies[id], c = body.group.position, R = body.r * 1.08;
+      if (body.group.visible && camera.position.distanceToSquared(c) < R * R) camera.position.sub(c).setLength(R).add(c);
+    }
+    camera.near = Math.min(camera.near, Math.max(r * .02, 1e-7)); camera.updateProjectionMatrix(); camera.lookAt(look); camera.updateMatrixWorld();
+    return true;
+  }
+
+  // called by the explorer every frame, after its camera is set and before drawing
+  app.hook((dt, still) => {
+    place(performance.now() / 1000);
+    const active = frame(dt, still);
+    const canvas = app.renderer.domElement, w = canvas.clientWidth, h = canvas.clientHeight;
+    camera.updateMatrixWorld();
     for (const it of items) {
       let show = it.on;
-      if (it.c) {
-        const [, , host, size, e, inc, period] = it.c, centre = host === 'l2' ? l2 : E.group.position;
-        n.copy(E.pole).normalize(); a.set(1, 0, 0).addScaledVector(n, -n.x).normalize(); b.crossVectors(n, a);
-        b.multiplyScalar(Math.cos(inc * D)).addScaledVector(n, Math.sin(inc * D)); // tilt against the equator
-        const at = (M, out) => { let K = M; for (let k = 0; k < 8; k++) K = M + e * Math.sin(K); return out.copy(centre).addScaledVector(a, E.r * size * (Math.cos(K) - e)).addScaledVector(b, E.r * size * Math.sqrt(1 - e * e) * Math.sin(K)); };
-        const speed = 6.283 / (host === 'l2' ? 120 : Math.min(200, period / 4)), M = it.phase + now * speed;
-        at(M, it.pos); at(M + .25, it.arrow.position); it.arrow.scale.setScalar(E.r * .008); it.arrow.visible = it.path && it.on;
-        const arr = it.line.geometry.attributes.position; for (let k = 0; k <= 128; k++) at(k / 128 * 6.283, p).toArray(arr.array, k * 3); arr.needsUpdate = true;
-        show &&= cam.position.distanceTo(centre) < E.r * 45;
-      } else if (it.v) {
-        const [, , e, , , , tp, , from, to] = it.v;
-        helioScene(helio(it.v, jd), it.pos);
-        const arr = it.line.geometry.attributes.position; for (let k = 0; k <= 256; k++) helioScene(helio(it.v, from + (to - from) * k / 256), p).toArray(arr.array, k * 3); arr.needsUpdate = true;
-        show &&= e < 1 || Math.abs(jd - tp) < 1500;
-      } else {
-        const body = bodies[it.body]; body.mesh.updateMatrixWorld(); it.pos.copy(it.local).multiplyScalar(1.01).applyMatrix4(body.mesh.matrixWorld);
-        const near = cam.position.distanceTo(body.group.position);
-        show &&= near < body.r * 14 && a.copy(it.pos).sub(body.group.position).dot(b.copy(cam.position).sub(it.pos)) > 0; // not on the far side
+      if (it.c) show &&= camera.position.distanceTo(it.centre) < it.reach;
+      else if (it.v) show &&= it.v[0] === 'Apophis' ? time.jd < FLYBY : Math.abs(time.jd - it.v[6]) < 1500;
+      else {
+        const body = bodies[it.body];
+        show &&= body.group.visible && camera.position.distanceTo(body.group.position) < body.r * 14 && a.copy(it.pos).sub(body.group.position).dot(b.copy(camera.position).sub(it.pos)) > 0; // not on the far side
       }
-      if (it.line) it.line.visible = it.on && it.path;
-      it.mark.visible = it.on && (show || !!it.v) && !(focus === it && model); it.mark.position.copy(it.pos); it.mark.scale.setScalar(cam.position.distanceTo(it.pos) * .004);
-      p.copy(it.pos).project(cam);
-      const vis = show && p.z < 1 && Math.abs(p.x) < 1 && Math.abs(p.y) < 1;
-      it.label.style.display = vis ? '' : 'none'; if (vis) { it.label.style.left = (p.x + 1) * w / 2 + 'px'; it.label.style.top = (1 - p.y) * h / 2 + 'px'; }
+      const mine = active && focus === it;
+      if (it.line) it.line.visible = it.on && it.path && (!it.c || show || mine);
+      if (it.arrow) it.arrow.visible = it.line.visible && !view.holding;
+      it.mark.visible = show && !(mine && holder.visible);
+      it.mark.position.copy(it.pos); it.mark.scale.setScalar(camera.position.distanceTo(it.pos) * (it.body ? .006 : .004));
+      p.copy(it.pos).project(camera);
+      const vis = show && !(view.holding && (it !== focus || it.c)) && p.z < 1 && Math.abs(p.x) < 1 && Math.abs(p.y) < 1;
+      it.label.style.display = vis ? '' : 'none';
+      if (vis) it.label.style.transform = `translate(${((p.x + 1) * w / 2).toFixed(1)}px,${((1 - p.y) * h / 2).toFixed(1)}px) translate(-50%,-140%)`;
     }
     group.updateMatrixWorld(true);
-    if (focus) { // glide the camera to the selection
-      blend = Math.min(1, blend + .03);
-      const body = focus.body ? bodies[focus.body] : null, size = body ? body.r : focus.c ? E.r * .09 : cam.position.distanceTo(focus.pos) * .05;
-      if (model) { if (!model.userData.fit) { const box = new T.Box3().setFromObject(model), dim = box.getSize(V()); model.userData = { fit: 1 / Math.max(dim.x, dim.y, dim.z), mid: box.getCenter(V()) }; }
-        const k = model.userData.fit * E.r * .09; model.scale.setScalar(k); model.rotation.y = spin; model.position.copy(model.userData.mid).applyEuler(model.rotation).multiplyScalar(-k).add(focus.pos); light.position.copy(focus.pos); }
-      if (body) want.copy(focus.pos).sub(body.group.position).normalize().multiplyScalar(body.r * 2.4).add(focus.pos);
-      else want.copy(focus.pos).sub(E.group.position).normalize().multiplyScalar(size * 2.6).add(focus.pos);
-      const k = blend * blend * (3 - 2 * blend);
-      eye.copy(cam.position).lerp(want, k); look.set(0, 0, -1).applyQuaternion(cam.quaternion).multiplyScalar(cam.position.distanceTo(focus.pos)).add(cam.position).lerp(focus.pos, k);
-      cam.position.copy(eye); cam.near = Math.min(cam.near, size * .05); cam.updateProjectionMatrix(); cam.lookAt(look); cam.updateMatrixWorld(); group.updateMatrixWorld(true);
-    }
-  };
+    return active;
+  });
+  app.signal.addEventListener('abort', () => { token++; unload(); });
 }
