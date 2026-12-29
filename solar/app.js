@@ -146,7 +146,7 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
         while (queue.length && !failed && !closed) {
           const f = queue.shift(), opts = { signal, size: manifest[f], onBytes: n => { got[f] = n; report(); } };
           try {
-            if (/-hd\.|\.mp4$/.test(f)) { if (await prefetch(f, opts)) stored++; }
+            if (/-hd\.|\.mp4$|^assets\/(models|missions)\//.test(f)) { if (await prefetch(f, opts)) stored++; }
             else { images[f.replace(/\.\w+$/, '')] = await loadImage(f, opts); stored++; }
             got[f] = manifest[f]; done++; report();
           } catch (e) { failed ||= new Error(`Could not load ${f}: ${e.message || e}. Check your connection and retry.`); }
@@ -801,6 +801,7 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
         else if (!calm) { intro = { t: 0 }; root.classList.add('intro'); hud.append(skipBtn); skipBtn.focus({ preventScroll: true }); }
         root.dataset.ready = 'true';
         // hooks used by the automated tests
+        import('./extras.js').then(x => x.addMissions(root, T)).then(async m => (await import('./orbits.js')).addOrbits(root, T, root.x, m)).catch(e => console.error('Missions panel', e));
         root.x = { world, time, cam, renderer, select, goHome, openCompare, playFilm, startTour, get film() { return film; }, get hd() { return hdId; }, get flying() { return !!flight; } };
       },
     };

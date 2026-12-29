@@ -424,7 +424,7 @@ export function createWorld(T, renderer, images, { lite = false } = {}) {
     craft: CRAFT, scene, camera, bodies, comets, sun, texture, field, flags,
     get mode() { return mode; },
     setMode(m, jd) { mode = m; updatePositions(jd); buildLines(jd); craftJd = -1e9; },
-    updatePositions, update, moonDistance, visRadius,
+    updatePositions, update, moonDistance, visRadius, mapHelio,
     setFill(v) { shared.fill.value = v; },
     setCut, get cut() { return cutState?.id; },
     highlightLayer(i) { if (cutState) cutState.uniforms.hi.value = i; },
