@@ -30,7 +30,7 @@ export const canStore = async () => !!(await cached());
 
 // download into the persistent cache without decoding; returns true if it was already saved
 export async function prefetch(file, { onBytes = () => {}, signal, size } = {}) {
-  const url = BASE + file, cache = await cached();
+  const url = file.startsWith('assets/') ? file : BASE + file, cache = await cached();
   const hit = await cache?.match(url);
   if (hit && (!size || (await hit.blob()).size === size)) { onBytes(size || 0); return true; }
   for (let attempt = 1; ; attempt++) {
