@@ -3,6 +3,9 @@
 // Apophis and 3I/ATLAS use two-body heliocentric elements from JPL solutions.
 import { MISSIONS, infoHtml } from './missions.js';
 import { dispose, fitBox } from './extras.js';
+import { SATS, JWST, NEAR, APO, hermite, fromState, satellite, refresh } from './ephem.js';
+import { eqToScene } from './physics.js';
+const AU = 149597870.7, ecl = k => [k[0] / AU, k[2] / AU, -k[1] / AU];
 const D = Math.PI / 180;
 // name, host, size (Earth radii as drawn), eccentricity, inclination°, node° (illustrative), period (min), colour, orbit note
 const CRAFT = [
@@ -20,10 +23,11 @@ const SITES = [['Apollo 11', 'moon', .674, 23.473, 'apollo11.jpg', 'NASA · 20 J
   ['Perseverance', 'mars', 18.44, 77.45, 'perseverance.png', 'NASA · 18 February 2021 · Jezero crater. Studies rocks for signs of ancient life.']];
 const FLYBY = 2462240; // JD of 13 April 2029
 // name, q (AU), e, i, node, peri, perihelion time (JD), colour, path from/to (JD), note
-const VISITORS = [['Apophis', .92238 * (1 - .19115), .19115, 3.34, 203.904, 126.672, 2460719.353, '#ff5d5d', 2460719, 2461043, 'Passes about 32,000 km above Earth on 13 April 2029 and will not hit.<br><small>Elements: JPL solution 218, epoch 17 October 2024, as listed by IAWN. The path is the orbit before the 2029 flyby. Earth’s gravity will change it, so after that date the object is not drawn. Planetary pulls are ignored.</small>'],
-  ['3I/ATLAS', 1.356062963, 6.13737, 175.11289, 322.15272, 128.01208, 2460977.983, '#8fffe0', 2460700, 2461900, 'Interstellar comet, closest to the Sun on 29 October 2025 (1.36 AU). It is leaving the Solar System.<br><small>Elements: JPL solution 29, epoch 2460882.5 (late July 2025), as listed by IAWN. Later solutions differ slightly. Outgassing forces are ignored, so the position drifts from the real one.</small>']];
+const VISITORS = [['Apophis', .92238 * (1 - .19115), .19115, 3.34, 203.904, 126.672, 2460719.353, '#ff5d5d', 2460719, 2461043, 'Passes about 32,000 km above Earth on 13 April 2029 and will not hit.<br><small>Positions from JPL Horizons (solution 220).</small>'],
+  ['3I/ATLAS', 1.351998619, 6.123467, 175.240312, 323.025178, 128.796943, 2460977.941796, '#8fffe0', 2460700, 2461900, 'Interstellar comet, closest to the Sun on 29 October 2025 (1.36 AU). It is leaving the Solar System.<br><small>Elements: JPL solution 55, epoch 27 October 2026. Outgassing forces are ignored, so the position drifts from the real one.</small>']];
 // position in scene axes (x, ecliptic north, -y), AU
-export function helio([, q, e, i, node, peri, tp], jd) {
+export function helio([name, q, e, i, node, peri, tp], jd) {
+  if (name === 'Apophis') return ecl(fromState(APO, jd));
   const a = q / Math.abs(1 - e), M = .01720209895 / a ** 1.5 * (jd - tp);
   let x, y;
   if (e < 1) { let E = M; for (let k = 0; k < 12; k++) E -= (E - e * Math.sin(E) - M) / (1 - e * Math.cos(E)); x = a * (Math.cos(E) - e); y = a * Math.sqrt(1 - e * e) * Math.sin(E); }
@@ -87,6 +91,9 @@ export function addOrbits(root, T, app, missions) {
   };
 
   const items = [];
+  const picked = new Set(); let showPaths = true;
+  try { JSON.parse(localStorage.getItem('solar-track') || '[]').forEach(n => picked.add(n)); } catch {}
+  refresh();
   CRAFT.forEach((c, i) => {
     const [name, , , , , , , colour, orbit] = c;
     const it = { name, c, on: true, path: true, pos: V(), line: line(colour, 129), mark: dot(colour), arrow: dot('#ffffff'), phase: i * 1.3 };
@@ -106,13 +113,22 @@ export function addOrbits(root, T, app, missions) {
     it.label = tag(v[0], v[7], it.pick);
     items.push(it);
   });
-  menu.innerHTML = items.map((it, i) => `<div style="display:flex;gap:10px;align-items:center;margin:2px 0"><button type="button" data-go="${i}" style="${css};flex:1;text-align:left">${it.name}</button><label><input type="checkbox" checked data-i="${i}" data-k="on"> show</label><label style="min-width:52px">${it.line ? `<input type="checkbox" checked data-i="${i}" data-k="path"> path` : ''}</label></div>`).join('');
+  menu.innerHTML = items.map((it, i) => `<div style="display:flex;gap:10px;align-items:center;margin:2px 0"><button type="button" data-go="${i}" style="${css};flex:1;text-align:left">${it.name}</button><label><input type="checkbox" checked data-i="${i}" data-k="on"> show</label><label style="min-width:52px">${it.line && !SATS[it.name] ? `<input type="checkbox" checked data-i="${i}" data-k="path"> path` : ''}</label></div>`).join('');
   menu.onchange = e => { const t = e.target; items[+t.dataset.i][t.dataset.k] = t.checked; };
   menu.onclick = e => { const b = e.target.closest('[data-go]'); if (!b) return; const i = +b.dataset.go, it = items[i];
     if (!it.on) { it.on = true; menu.querySelector(`[data-i="${i}"][data-k="on"]`).checked = true; }
     it.pick(); };
   toggle.onclick = () => { menu.style.display = menu.style.display === 'none' ? 'block' : 'none'; };
   root.querySelector('canvas').addEventListener('pointerdown', () => { menu.style.display = 'none'; }, { signal: app.signal });
+
+  const track = document.createElement('button'); track.type = 'button'; track.className = 'x-tool x-extra'; track.textContent = 'Earth Orbital Tracking'; root.querySelector('.x-tools').prepend(track);
+  const tm = el('div', 'x-omenu', css + ';position:absolute;z-index:9;display:none;overflow:auto;cursor:auto;font-size:14px;line-height:2');
+  const draw = () => { tm.innerHTML = `<b>Earth Orbital Tracking</b><br>${Object.keys(SATS).map(n => `<label style="display:block"><input type="checkbox" value="${n}" ${picked.has(n) ? 'checked' : ''}> ${n}</label>`).join('')}<button type="button" data-a="all" style="${css}">Select All</button> <button type="button" data-a="none" style="${css}">Clear All</button> <button type="button" data-a="vis" style="${css}">${showPaths ? 'Hide' : 'Show'} paths</button><br><small>Estimated from orbit elements; best within 2 weeks of their date. Heights are exaggerated in Easy view.</small>`; };
+  const keep = () => { try { localStorage.setItem('solar-track', JSON.stringify([...picked])); } catch {} };
+  tm.onchange = e => { picked[e.target.checked ? 'add' : 'delete'](e.target.value); showPaths = true; keep(); draw(); };
+  tm.onclick = e => { const a = e.target.dataset?.a; if (!a) return; if (a === 'vis') showPaths = !showPaths; else { picked.clear(); if (a === 'all') { Object.keys(SATS).forEach(n => picked.add(n)); showPaths = true; } keep(); } draw(); };
+  track.onclick = () => { draw(); menu.style.display = 'none'; tm.style.display = tm.style.display === 'none' ? 'block' : 'none'; };
+  root.querySelector('canvas').addEventListener('pointerdown', () => { tm.style.display = 'none'; }, { signal: app.signal });
 
   // ---------- per frame ----------
   const a = V(), b = V(), n = V(), p = V(), l2 = V(), sunward = V(), e1 = V(), e2 = V(), want = V(), look = V(), d0 = V(), d1 = V(), yaw = new T.Quaternion(), up = V().set(0, 1, 0), q0 = new T.Quaternion(), q1 = new T.Quaternion();
@@ -127,7 +143,18 @@ export function addOrbits(root, T, app, missions) {
     for (const it of items) {
       if (it.c) {
         const [, host, size, e, inc, node, period] = it.c;
-        if (host === 'l2') {
+        const sat = SATS[it.name];
+        if (sat) {
+          const real = world.mode !== 'explorer', scale = k => { const h = Math.hypot(...k) / 6378.137; return E.r * (real ? h : h < 2 ? 1 + (h - 1) * 3 : 4 * Math.sqrt(h / 4)) / (h * 6378.137); };
+          const at = (M, out) => { const k = satellite(sat, jd, M), f = scale(k); return out.fromArray(eqToScene(k)).multiplyScalar(f); };
+          at(undefined, it.pos).add(E.group.position); it.centre = E.group.position; it.reach = E.r * 400; it.arrow.position.copy(it.pos);
+          it.line.position.copy(E.group.position);
+          if (it.mode !== world.mode || Math.abs(jd - it.at) > .05 || it.sr !== E.r) { it.mode = world.mode; it.at = jd; it.sr = E.r; trace(it, k => at(k * 6.283185, p), 128); }
+        } else if (it.name === 'James Webb' && hermite(JWST, jd)) {
+          const g = k => out => out.fromArray(ecl(k)).multiplyScalar(dist / .01001).add(E.group.position);
+          g(hermite(JWST, jd))(it.pos); it.centre = l2; it.reach = E.r * 400; it.arrow.position.copy(it.pos);
+          it.line.position.set(0, 0, 0); trace(it, k => g(hermite(JWST, JWST[0][0] + k * (JWST.at(-1)[0] - JWST[0][0] - .01)))(p), 128);
+        } else if (host === 'l2') {
           const at = (M, out) => out.copy(l2).addScaledVector(e1, dist * size * Math.cos(M)).addScaledVector(e2, dist * size * .7 * Math.sin(M));
           const M = it.phase + now * 6.283 / 120; it.centre = l2; it.reach = Math.max(E.r * 45, dist * 4);
           at(M, it.pos); at(M + .2, it.arrow.position); trace(it, k => at(k * 6.283, p), 128);
@@ -143,6 +170,8 @@ export function addOrbits(root, T, app, missions) {
       } else if (it.v) {
         const [, , , , , , , , from, to] = it.v;
         world.mapHelio(helio(it.v, jd), it.pos).add(Sun);
+        const near = it.name === 'Apophis' && hermite(NEAR, jd);
+        if (near && Math.abs(jd - 2462240.4) < 1) it.pos.fromArray(ecl(near)).multiplyScalar(E.r * AU / 6378.137).add(E.group.position);
         it.line.position.copy(Sun);
         if (it.mode !== world.mode) { it.mode = world.mode; trace(it, k => world.mapHelio(helio(it.v, from + (to - from) * k), p), 256); }
       } else {
@@ -197,13 +226,13 @@ export function addOrbits(root, T, app, missions) {
     for (const it of items) {
       let show = it.on;
       if (it.c) show &&= camera.position.distanceTo(it.centre) < it.reach;
-      else if (it.v) show &&= it.v[0] === 'Apophis' ? time.jd < FLYBY : Math.abs(time.jd - it.v[6]) < 1500;
+      else if (it.v) show &&= it.v[0] === 'Apophis' ? time.jd > 2461000 && time.jd < 2462500 : Math.abs(time.jd - it.v[6]) < 1500;
       else {
         const body = bodies[it.body];
         show &&= body.group.visible && camera.position.distanceTo(body.group.position) < body.r * 14 && a.copy(it.pos).sub(body.group.position).dot(b.copy(camera.position).sub(it.pos)) > 0; // not on the far side
       }
       const mine = active && focus === it;
-      if (it.line) it.line.visible = it.on && it.path && (!it.c || show || mine);
+      if (it.line) it.line.visible = SATS[it.name] ? showPaths && picked.has(it.name) : it.on && it.path && (!it.c || show || mine);
       if (it.arrow) it.arrow.visible = it.line.visible && !view.holding;
       it.mark.visible = show && !(mine && holder.visible);
       it.mark.position.copy(it.pos); it.mark.scale.setScalar(camera.position.distanceTo(it.pos) * (it.body ? .006 : .004));

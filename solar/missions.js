@@ -39,7 +39,7 @@ export const MISSIONS = {
   Roman: {
     file: 'roman.glb', full: 'Nancy Grace Roman Space Telescope', agency: 'NASA', launch: '30 August 2026, on a Falcon Heavy',
     purpose: 'Wide-field infrared survey of dark energy, dark matter and exoplanets.',
-    status: 'Launched and bound for Sun–Earth L2. NASA’s launch page did not yet report the start of science work (checked December 2026).',
+    status: 'Entered its Sun–Earth L2 orbit on 8 December 2026; first images released 7 December 2026.',
     facts: ['Its mirror is 2.4 m, the same size as Hubble’s.', 'Its camera sees a patch of sky at least 100 times larger than Hubble’s infrared camera.'],
     source: ['NASA Roman launch', 'https://science.nasa.gov/mission/roman-space-telescope/roman-launch/'],
   },

@@ -64,7 +64,12 @@ export function addMissions(root, T) {
     decoder = new DRACOLoader(manager).setDecoderPath('draco/').setWorkerLimit(2);
     return new GLTFLoader(manager).setDRACOLoader(decoder).setMeshoptDecoder(MeshoptDecoder);
   })().catch(e => { loading = null; throw e; });
+  const PARTS = {"iss.glb": ["iss-hd-1.glb", "iss-hd-2.glb", "iss-hd-3.glb"], "roman.glb": ["roman-hd-1.glb", "roman-hd-2.glb"]};
   const load = async file => {
+    if (PARTS[file] && localStorage.getItem('solar-quality') !== 'lite') { const g = new T.Group(); for (const n of PARTS[file]) g.add(await one(n)); return g; }
+    return one(file);
+  };
+  const one = async file => {
     const loader = await ready(), path = 'assets/models/' + file, data = await (await saved(path)).arrayBuffer();
     try { return tidy((await loader.parseAsync(data, '')).scene, file); } catch (e) { errors[path] = e.message || String(e); throw e; }
   };
