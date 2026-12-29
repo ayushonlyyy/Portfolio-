@@ -177,13 +177,14 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, wrap, onS
   const cue = detail => dispatchEvent(new CustomEvent('space-audio', { detail }));
   // the music bar and eclipse button step aside while the film plays
   const overlays = show => document.querySelectorAll('.x-root button').forEach(b => { const el = b.textContent === 'Eclipse 2027' ? b : b.getAttribute('aria-label') === 'Play or pause' ? b.parentElement : null; if (el) el.style.visibility = show ? '' : 'hidden'; });
-  const finish = () => { if (time < 0) return; restore(); overlays(true); cue('end'); time = -1; G.visible = false; ui.remove(); onEnd(); };
+  let fov0 = cam.fov;
+  const finish = () => { if (time < 0) return; cam.fov = fov0; cam.updateProjectionMatrix(); restore(); overlays(true); cue('end'); time = -1; G.visible = false; ui.remove(); onEnd(); };
   skip.onclick = finish;
   const look = (dist, s, h) => hit.clone().multiplyScalar(dist).addScaledVector(side, s).addScaledVector(up, h);
   return {
     get playing() { return time >= 0; }, finish, destroy: finish,
     orbit(dx, dy) { yaw -= dx * .006; pitch = Math.max(-.9, Math.min(.9, pitch - dy * .004)); },
-    play() { if (time >= 0) return; time = yaw = pitch = 0; launch(); overlays(false); boomed = false; cue('approach'); G.visible = true; wrap.append(ui); onStart(); },
+    play() { if (time >= 0) return; fov0 = cam.fov; time = yaw = pitch = 0; launch(); overlays(false); boomed = false; cue('approach'); G.visible = true; wrap.append(ui); onStart(); },
     update(dt) {
       if (time < 0) return;
       const step = Math.min(dt, .05), since = time - HIT; time += step;
@@ -223,7 +224,8 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, wrap, onS
       const SHOTS = [[0, 2.6, 1.5, .6, 0, 38], [3.5, 1.7, 1.1, .4, .5, 34], [5.6, 1.2, .75, .25, 1, 22], [7.4, 2, .9, .5, .6, 40], [9.5, .95, .5, .22, 1, 30], [12, 1.5, -.6, .5, .6, 36], [18, 2.8, 1.2, .8, 0, 42], [27, 3.4, 1.5, .9, 0, 44]];
       let i = 0; while (i < SHOTS.length - 2 && time > SHOTS[i + 1][0]) i++;
       const a = SHOTS[i], b = SHOTS[i + 1], x = ease((time - a[0]) / (b[0] - a[0])), v = a.map((n, k) => n + (b[k] - n) * x);
-      const at = look(v[1], v[2], v[3]).multiplyScalar(cam.aspect < 1 ? Math.min(2, cam.aspect ** -.8) : 1); // tall phone screens step back cam.fov = v[5]; cam.updateProjectionMatrix();
+      const at = look(v[1], v[2], v[3]).multiplyScalar(cam.aspect < 1 ? Math.min(2, cam.aspect ** -.8) : 1); // tall phone screens step back
+      cam.fov = v[5]; cam.updateProjectionMatrix();
 at.applyAxisAngle(up, yaw).applyAxisAngle(side, pitch);
       earth.m.updateMatrixWorld();
       cam.position.copy(earth.m.localToWorld(at));

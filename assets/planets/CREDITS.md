@@ -32,3 +32,9 @@ Voyager data: NASA Science, Voyager mission pages (https://science.nasa.gov/miss
 
 ## Interior textures
 `assets/interior/*.jpg` and `assets/skins/inside.jpg`: AI-generated illustrations (ChatGPT), supplied by the site owner. Not photographs of any planet interior.
+`assets/space/voyager.jpg`: AI-generated illustration (ChatGPT), supplied by the site owner.
+
+## Sun, Voyager model and sounds
+- `assets/sun/aia*.jpg`: NASA Solar Dynamics Observatory, AIA. Courtesy of NASA/SDO and the AIA science team.
+- `assets/space/voyager.glb`: NASA 3D model of Voyager.
+- `assets/audio/*.ogg`: added by the site owner; source and licence still to be recorded.
