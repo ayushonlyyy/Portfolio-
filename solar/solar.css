@@ -162,3 +162,4 @@
  .x-root .x-menu{top:calc(48px + env(safe-area-inset-top));max-height:calc(100% - 60px);overflow:auto}
 }
 @media(prefers-reduced-motion:reduce){.x-root *,.x-screen .x-stars{animation:none!important;transition:none!important}}
+.x-root .x-craftpic{margin:0 0 12px}.x-root .x-craftpic img{display:block;width:100%;height:auto;border-radius:4px}

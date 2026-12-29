@@ -404,6 +404,8 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
       const body = el('div', 'x-pbody'); panel.append(head, nav, body);
       if (panelTab === 'overview') {
         const r = craftDistance(c, time.jd), launched = time.jd >= c.nodes[0][0];
+        const fig = el('figure', 'x-craftpic'), img = el('img'); img.src = 'assets/space/voyager.jpg'; img.alt = 'Voyager spacecraft: white dish, gold record, three power generators and long booms'; img.width = 1200; img.height = 675;
+        fig.append(img, el('figcaption', 'x-note', 'AI-made illustration, not a photograph. Both Voyagers share this design.')); body.append(fig);
         body.append(el('p', 'x-lead', c.line));
         if (!launched) body.append(el('p', 'x-note', 'The date on screen is before launch, so the spacecraft is not shown. Press “Today”.'));
         const dl = el('dl');
