@@ -42,6 +42,9 @@ export function createAudio(root) {
     }
   }, 50);
   on(window, 'space-audio', e => {
+    if (e.detail === 'pause') { paused = true; Object.values(ch).forEach(c => c.a.pause()); return; }
+    if (e.detail === 'resume') { paused = false; apply(); return; }
+    paused = false; play.textContent = 'Pause';
     film = e.detail === 'end' ? null : e.detail;
     if (e.detail === 'approach') { ch.horror.a.currentTime = 0; ch.blast.a.load(); }
     if (e.detail === 'impact') ch.blast.a.currentTime = 0;
