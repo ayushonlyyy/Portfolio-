@@ -479,8 +479,7 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
           body.append(el('p', 'x-note', 'Artistic visualization: sizes are enlarged and time is compressed.'));
         }
         if (id === 'earth') actions.append(btn(toggles.field ? 'Hide magnetic field' : 'Show magnetic field', () => { toggles.field = !toggles.field; world.field.visible = toggles.field; if (toggles.field) cam.k = Math.max(cam.k, 2.4); renderPanel(id); }, 'primary'),
-          btn('Asteroid impact simulation', () => playFilm()),
-          btn('Solar eclipse, 2 August 2027', () => { scaleSel.value = 'true'; scaleSel.onchange(); time.jd = jdFromDate(new Date('2027-08-02T10:07:00Z')); time.playing = false; time.chosen = true; shownDay = null; syncTime(); select('earth'); }));
+          btn('Asteroid impact simulation', () => playFilm()));
         if (id === 'venus') {
           const bars = el('div', 'x-compbars');
           for (const [n, sun_, t] of [['Mercury', 100, 167], ['Venus', 28, 464], ['Earth', 15, 15]]) { const r = el('div'), i = el('i'); i.style.width = sun_ + '%'; r.append(el('span', '', `${n}: sunlight`), i, el('em', '', `${t} °C mean`)); bars.append(r); }
@@ -532,6 +531,7 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
         }
         if (id === 'pluto') body.append(el('p', 'x-note', 'The four small moons (Styx, Nix, Kerberos, Hydra) are not modelled.'));
       }
+      if (id === 'earth' && panelTab === 'overview') actions.append(btn('Solar eclipse, 2 August 2027', () => { scaleSel.value = 'true'; scaleSel.onchange(); time.jd = jdFromDate(new Date('2027-08-02T10:07:00Z')); time.playing = false; time.chosen = true; shownDay = null; syncTime(); select('earth'); }));
       if (actions.childElementCount) body.append(actions);
     }
 
