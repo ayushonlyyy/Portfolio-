@@ -20,7 +20,7 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, wrap, onS
     mid.normalize();
     const n = (a, f) => Math.sin(a.y * f + 3 * Math.sin(a.z * f * .7)) + .5 * Math.sin(a.z * f * 2.3 + 2 * Math.sin(a.x * f * 1.9));
     w.set(n(mid, 5), n(V(mid.z, mid.x, mid.y), 6), n(V(mid.y, mid.z, mid.x), 7)).multiplyScalar(.11); mid.add(w).normalize();
-    let best = 0, top = -9; seeds.forEach((q, k) => { const v = q.dot(mid) + (k % 7) * .012; if (v > top) { top = v; best = k; } });
+    let best = 0, top = -9; seeds.forEach((q, k) => { const v = q.dot(mid) + (k < 5 ? .1 : (k % 7) * .006); if (v > top) { top = v; best = k; } });
     for (let k = i; k < i + 3; k++) { parts[best].p.push(sp.getX(k), sp.getY(k), sp.getZ(k)); parts[best].u.push(su.getX(k), su.getY(k)); parts[best].n.push(sn.getX(k), sn.getY(k), sn.getZ(k)); }
   }
   const world = new T.Group(); G.add(world); world.visible = false;
@@ -62,7 +62,7 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, wrap, onS
   const M = hd ? 1800 : 500, rocks = new T.InstancedMesh(pebble, new T.MeshStandardMaterial({ map: rockMap, color: 0x6a5548, roughness: 1, flatShading: true }), M), one = new T.Object3D();
   rocks.frustumCulled = false; world.add(rocks);
   const stones = Array.from({ length: M }, () => { const d = V(Math.random() - .5, Math.random() - .5, Math.random() - .5).normalize();
-    return { d, p: V(), v: V(), size: .0015 + Math.random() ** 6 * .016, speed: .02 + Math.random() ** 2 * .12, turn: Math.random() * 6 }; });
+    return { d, p: V(), v: V(), size: Math.random() < .025 ? .022 + Math.random() * .025 : .0015 + Math.random() ** 6 * .016, speed: .02 + Math.random() ** 2 * .12, turn: Math.random() * 6 }; });
   const halo = new T.Sprite(new T.SpriteMaterial({ map: glowMap, color: 0xff7a20, transparent: true, depthWrite: false, blending: T.AdditiveBlending })); world.add(halo); halo.scale.setScalar(R * 1.9); halo.material.opacity = .35; // soft bloom
   // film finish: copies the finished frame and adds bloom, red halation, soft highlight shoulder and grain
   let renderer = null, frame = null; const size = new T.Vector2(), fu = { map: { value: null }, px: { value: new T.Vector2() }, t: { value: 0 }, last: { value: null }, blur: { value: 0 } };
@@ -124,7 +124,7 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, wrap, onS
     shells.length = 0; G.children.forEach(o => { if (o.isMesh && o !== rock && o !== film) shells.push(o); if (o.material?.alphaMap) o.visible = false; });
     stones.forEach(q => { q.p.copy(q.d).multiplyScalar(R * (.75 + Math.random() * .25)); q.v.copy(q.d).addScaledVector(hit, -.3).multiplyScalar(q.speed * (1 + .8 * Math.max(0, q.d.dot(hit)))); });
     chunks.forEach(k => { k.o.set(0, 0, 0); k.m.position.copy(k.c); k.m.rotation.set(0, 0, 0);
-      k.v.copy(k.c).normalize().multiplyScalar((.014 + .022 * Math.max(0, k.c.dot(hit) / (R * .9))) * Math.min(1.8, Math.sqrt(1500 / k.mass))); });
+      k.v.copy(k.c).normalize().multiplyScalar((.022 + .03 * Math.max(0, k.c.dot(hit) / (R * .9))) * Math.min(1.8, Math.sqrt(1500 / k.mass))); });
     const total = chunks.reduce((n, k) => n + k.mass, 0), drift = chunks.reduce((v, k) => v.addScaledVector(k.v, k.mass / total), V());
     chunks.forEach(k => { k.v.sub(drift).addScaledVector(hit, -.008); }); };
   const tex = new T.TextureLoader(), res = hd ? '-hd' : '';
@@ -143,12 +143,27 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, wrap, onS
   for (let i = 0; i < p.count; i++) { // Bennu-like top shape with rough ground
     q.fromBufferAttribute(p, i).normalize();
     let h = 1 + .16 * (1 - Math.abs(q.y)) ** 3 + .07 * Math.sin(q.x * 9) * Math.sin(q.y * 11) * Math.sin(q.z * 8) + .03 * Math.sin(q.x * 31 + q.y * 27) * Math.sin(q.z * 29);
-    let dent = 0; for (let c = 0; c < 22; c++) { const dx = q.x - Math.sin(c * 12.9), dy = q.y - Math.sin(c * 78.2), dz = q.z - Math.sin(c * 37.7), l = Math.hypot(Math.sin(c * 12.9), Math.sin(c * 78.2), Math.sin(c * 37.7)), d = Math.hypot(q.x - Math.sin(c * 12.9) / l, q.y - Math.sin(c * 78.2) / l, q.z - Math.sin(c * 37.7) / l) / (.1 + .02 * (c % 9)); if (d < 1) dent -= (1 - d * d) * .05; else if (d < 1.3) dent += (1.3 - d) * .04; }
+    let dent = 0; for (let c = 0; c < 22; c++) { const dx = q.x - Math.sin(c * 12.9), dy = q.y - Math.sin(c * 78.2), dz = q.z - Math.sin(c * 37.7), l = Math.hypot(Math.sin(c * 12.9), Math.sin(c * 78.2), Math.sin(c * 37.7)), d = Math.hypot(q.x - Math.sin(c * 12.9) / l, q.y - Math.sin(c * 78.2) / l, q.z - Math.sin(c * 37.7) / l) / (.1 + .02 * (c % 9)); if (d < 1) dent -= (1 - d * d) * .09; else if (d < 1.3) dent += (1.3 - d) * .04; }
     h += dent + .007 * Math.sin(q.x * 61 + 4 * Math.sin(q.y * 23)) * Math.sin(q.z * 57 + 4 * Math.sin(q.x * 31));
     p.setXYZ(i, q.x * h * .035, q.y * h * .031, q.z * h * .035);
   }
   geo.computeVertexNormals();
   const rock = new T.Mesh(geo, new T.MeshStandardMaterial({ map: rockMap, color: 0x8c8c8c, roughness: 1, bumpMap: rockMap, bumpScale: .5, emissive: 0xff6a20, emissiveIntensity: 0 })); G.add(rock);
+  const escort = new T.InstancedMesh(pebble, rock.material, 140), dot = new T.Object3D();
+  for (let i = 0; i < 140; i++) { dot.position.randomDirection().multiplyScalar(.045 + Math.random() ** 2 * .09); dot.rotation.set(i, i * 2, i * 3); dot.scale.setScalar(.0006 + Math.random() ** 4 * .004); dot.updateMatrix(); escort.setMatrixAt(i, dot.matrix); }
+  rock.add(escort);
+  const pu = { age: { value: 0 } };
+  const puffMat = new T.ShaderMaterial({ uniforms: pu, transparent: true, depthWrite: false,
+    vertexShader: `uniform float age;varying vec3 p,n,v;void main(){p=position*3.+instanceMatrix[3].xyz*40.;
+      vec3 q=position*(1.+.28*sin(p.x*2.+age)*sin(p.y*2.3)*sin(p.z*1.7+age)+.12*sin(p.x*6.)*sin(p.y*7.)*sin(p.z*5.));
+      vec4 m=modelViewMatrix*instanceMatrix*vec4(q,1.);n=normalize(normalMatrix*mat3(instanceMatrix)*normal);v=-m.xyz;gl_Position=projectionMatrix*m;}`,
+    fragmentShader: `uniform float age;varying vec3 p,n,v;void main(){float mu=abs(dot(normalize(n),normalize(v)));
+      float f=.5+.5*sin(p.x*3.1+2.*sin(p.y*2.))*sin(p.z*2.7+2.*sin(p.x*4.));
+      float heat=clamp(1.25-age*.2-f*.55,0.,1.);
+      vec3 c=mix(vec3(.2,.15,.12)*(.5+f),vec3(1.,.36,.06),smoothstep(.05,.55,heat));c=mix(c,vec3(1.,.93,.72),smoothstep(.6,1.,heat));
+      gl_FragColor=vec4(c,smoothstep(.05,.75,mu)*.92*(1.-smoothstep(4.,7.5,age)));}` });
+  const plume = new T.InstancedMesh(new T.IcosahedronGeometry(1, 4), puffMat, hd ? 90 : 40); plume.frustumCulled = false; plume.visible = false; G.add(plume);
+  const puffs = Array.from({ length: plume.count }, (_, i) => ({ h: i / plume.count, a: i * 2.4, r: Math.random(), s: .6 + Math.random() * .8 }));
   const glow = color => { const s = new T.Sprite(new T.SpriteMaterial({ map: glowMap, color, transparent: true, depthWrite: false, blending: T.AdditiveBlending })); G.add(s); return s; };
   const plasma = glow(0xff8a3a), flash = glow(0xffe2b0);
   const u = { hit: { value: hit }, t: { value: -1 } };
@@ -171,14 +186,28 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, wrap, onS
     bits.push({ p: hit.clone().multiplyScalar(R * 1.01), v }); } };
   const ui = document.createElement('div');
   ui.style.cssText = 'position:absolute;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px) + 24px);text-align:center;color:#fff;z-index:8;text-shadow:0 1px 6px #000';
-  ui.innerHTML = '<p></p><button type="button">Skip</button><p style="font-size:11px;opacity:.7">Artistic visualisation: slowed down, sizes enlarged</p>';
-  const [caption, skip] = ui.children;
+  ui.innerHTML = '<p></p><div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;pointer-events:auto"><button type="button">Pause</button><button type="button">Replay</button><button type="button">Record video</button><button type="button">Exit</button></div><p style="font-size:11px;opacity:.7">Artistic visualisation: slowed down, sizes enlarged</p>';
+  const [caption, bar] = ui.children, [hold, again, rec, skip] = bar.children;
+  let paused = false, recorder = null;
+  const stopRec = () => { if (recorder?.state === 'recording') recorder.stop(); };
+  const restart = () => { restore(); paused = false; hold.textContent = 'Pause'; time = 0; boomed = false; launch(); cue('approach'); };
+  hold.onclick = () => { paused = !paused; hold.textContent = paused ? 'Resume' : 'Pause'; cue(paused ? 'pause' : 'resume'); recorder?.state === 'recording' && paused ? recorder.pause() : recorder?.state === 'paused' && recorder.resume(); };
+  again.onclick = () => { stopRec(); restart(); };
+  rec.onclick = () => {
+    const type = ['video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find(t => window.MediaRecorder?.isTypeSupported(t));
+    if (!type || !renderer?.domElement.captureStream) { rec.textContent = 'Recording not supported'; return; }
+    stopRec(); restart(); const parts = [];
+    recorder = new MediaRecorder(renderer.domElement.captureStream(30), { mimeType: type, videoBitsPerSecond: 1e7 });
+    recorder.ondataavailable = e => parts.push(e.data);
+    recorder.onstop = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(parts, { type })); a.download = 'impact.' + (type.includes('mp4') ? 'mp4' : 'webm'); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); rec.textContent = 'Record video'; recorder = null; };
+    recorder.start(1000); rec.textContent = 'Recording…';
+  };
   let time = -1, yaw = 0, pitch = 0, boomed = false;
   const cue = detail => dispatchEvent(new CustomEvent('space-audio', { detail }));
   // the music bar and eclipse button step aside while the film plays
   const overlays = show => document.querySelectorAll('.x-root button').forEach(b => { const el = b.textContent === 'Eclipse 2027' ? b : b.getAttribute('aria-label') === 'Play or pause' ? b.parentElement : null; if (el) el.style.visibility = show ? '' : 'hidden'; });
   let fov0 = cam.fov;
-  const finish = () => { if (time < 0) return; cam.fov = fov0; cam.updateProjectionMatrix(); restore(); overlays(true); cue('end'); time = -1; G.visible = false; ui.remove(); onEnd(); };
+  const finish = () => { if (time < 0) return; stopRec(); paused = false; hold.textContent = 'Pause'; cam.fov = fov0; cam.updateProjectionMatrix(); restore(); overlays(true); cue('end'); time = -1; G.visible = false; ui.remove(); onEnd(); };
   skip.onclick = finish;
   const look = (dist, s, h) => hit.clone().multiplyScalar(dist).addScaledVector(side, s).addScaledVector(up, h);
   return {
@@ -186,7 +215,7 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, wrap, onS
     orbit(dx, dy) { yaw -= dx * .006; pitch = Math.max(-.9, Math.min(.9, pitch - dy * .004)); },
     play() { if (time >= 0) return; fov0 = cam.fov; time = yaw = pitch = 0; launch(); overlays(false); boomed = false; cue('approach'); G.visible = true; wrap.append(ui); onStart(); },
     update(dt) {
-      if (time < 0) return;
+      if (time < 0 || paused) return;
       const step = Math.min(dt, .05), since = time - HIT; time += step;
       const k = clamp(time / HIT), from = hit.clone().multiplyScalar(R * 2.4).addScaledVector(side, R * 1.4); // about 45 degrees to the ground
       rock.position.lerpVectors(from, hit.clone().multiplyScalar(R), k ** 1.7); // gravity speeds it up
@@ -196,6 +225,10 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, wrap, onS
       flash.visible = since >= 0 && since < 5; flash.position.copy(hit).multiplyScalar(R * 1.03);
       flash.scale.setScalar(.1 + ease(since / 1.2) * .32); flash.material.opacity = clamp(1 - since / 5);
       if (since >= 0 && !boomed) { boomed = true; cue('impact'); } // same frame as the visible collision
+      plume.visible = since >= 0 && since < 7.5; pu.age.value = Math.max(0, since);
+      if (plume.visible) { const grow = 1 - Math.exp(-since * .9); puffs.forEach((f, i) => { const cap = f.h > .45, wide = cap ? .03 + .11 * f.r : .012 + .03 * f.r + .12 * f.r * (f.h < .15);
+          dot.position.copy(hit).multiplyScalar(R * .92 + grow * (cap ? .2 + .07 * f.r : f.h * .45)).addScaledVector(side, Math.cos(f.a) * wide * grow).addScaledVector(up, Math.sin(f.a) * wide * grow);
+          dot.rotation.set(f.a, since * .2, 0); dot.scale.setScalar((cap ? .045 : .027) * f.s * (.25 + grow)); dot.updateMatrix(); plume.setMatrixAt(i, dot.matrix); }); plume.instanceMatrix.needsUpdate = true; }
       u.t.value = since < 0 ? -1 : since; debris.visible = since >= 0;
       if (since >= 0) {
         if (since > .5 && !broken) shatter();
