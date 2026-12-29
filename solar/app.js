@@ -317,7 +317,6 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
     }
 
     function select(id, { quiet } = {}) {
-      dispatchEvent(new CustomEvent('space-select', { detail: id }));
       if (!byId[id] && !craftById[id]) return;
       lastTarget = id; endFilmIfAny(); skipIntro(); closeSheet();
       if (world.cut) world.setCut(null, false);
@@ -792,6 +791,7 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
       c.near = Math.max(Math.min(gap * .25, currentDist * .05), currentDist * 1e-4, 1e-7); c.far = 1.5e5; c.updateProjectionMatrix(); c.updateMatrixWorld();
       world.update(time.jd, currentOrigin, calm && cam.target !== 'sun' ? 0 : dt, calm ? clock * .15 : clock, cam.target);
       if (cam.target === 'sun' && cam.mode === 'body' && !calm && !tour && !world.cut && !flight) world.sun.watch(dt);
+      root.sound?.near(cam.target === 'sun' ? world.visRadius(byId.sun) / c.position.distanceTo(world.sun.group.position) : 0);
       renderer.render(world.scene, c);
       if (++tick % 2 === 0) placeLabels(canvas.clientWidth, canvas.clientHeight);
       // interface
@@ -806,7 +806,7 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
     return {
       begin(loading) {
         loading.classList.add('out'); setTimeout(() => loading.remove(), 900);
-        root.sound = createAudio(root); if (lastTarget) dispatchEvent(new CustomEvent('space-select', { detail: lastTarget }));
+        root.sound = createAudio();
         currentOrigin.set(0, 0, 0);
         renderer.setAnimationLoop(loop);
         if (start && (byId[start] || craftById[start])) select(start);
