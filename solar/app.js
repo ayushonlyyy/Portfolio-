@@ -8,7 +8,7 @@ import { loadImage, prefetch, canStore } from './loader.js';
 import { choose, save } from './quality.js';
 import { CRAFT, GOLDEN, craftDistance } from './voyager.js';
 import { createCompare } from './compare.js';
-import { createMusic } from './music.js';
+import { createAudio } from './audio.js';
 
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
 const btn = (label, onclick, cls = '', aria) => { const b = el('button', cls, label); b.type = 'button'; b.onclick = onclick; if (aria) b.setAttribute('aria-label', aria); return b; };
@@ -65,7 +65,7 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
   function close() {
     if (closed) return; closed = true;
     ac.abort();
-    root.music?.stop();
+    root.sound?.stop();
     renderer?.setAnimationLoop(null);
     try { film?.destroy(); } catch (e) { console.warn(e); }
     try { speechSynthesis?.cancel(); } catch {}
@@ -228,7 +228,7 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
     const bClose = tool('close', 'Exit', close, 'Close explorer and return to portfolio');
     const bShow = btn('Show controls', () => root.classList.remove('clean'), 'x-show');
     const bEclipse = btn('Eclipse 2027', () => { scaleSel.value = 'true'; scaleSel.onchange(); time.jd = jdFromDate(new Date('2027-08-02T10:07:00Z')); time.playing = false; time.chosen = true; shownDay = null; select('earth'); });
-    bEclipse.style.cssText = 'position:absolute;left:8px;top:calc(env(safe-area-inset-top,0px) + 122px);z-index:6'; root.append(bEclipse);
+    bEclipse.style.cssText = 'position:absolute;right:8px;top:calc(26% + 52px);z-index:6'; root.append(bEclipse);
     tools.append(scaleSel, bHome, bReset, bCompare, bTour, bView, bQuality, bPhoto, bHide, bFull, bClose);
     function photo() {
       world.scene.updateMatrixWorld(); renderer.render(world.scene, world.camera);
@@ -317,6 +317,7 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
     }
 
     function select(id, { quiet } = {}) {
+      dispatchEvent(new CustomEvent('space-select', { detail: id }));
       if (!byId[id] && !craftById[id]) return;
       lastTarget = id; endFilmIfAny(); skipIntro(); closeSheet();
       if (world.cut) world.setCut(null, false);
@@ -803,7 +804,7 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
     return {
       begin(loading) {
         loading.classList.add('out'); setTimeout(() => loading.remove(), 900);
-        root.music = createMusic(root);
+        root.sound = createAudio(root); if (lastTarget) dispatchEvent(new CustomEvent('space-select', { detail: lastTarget }));
         currentOrigin.set(0, 0, 0);
         renderer.setAnimationLoop(loop);
         if (start && (byId[start] || craftById[start])) select(start);
