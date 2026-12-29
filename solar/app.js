@@ -8,7 +8,7 @@ import { loadImage, prefetch, canStore } from './loader.js';
 import { choose, save } from './quality.js';
 import { CRAFT, GOLDEN, craftDistance } from './voyager.js';
 import { createCompare } from './compare.js';
-import { createAudio } from './audio.js';
+import { createAudio, isMuted, setMuted } from './audio.js';
 
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
 const btn = (label, onclick, cls = '', aria) => { const b = el('button', cls, label); b.type = 'button'; b.onclick = onclick; if (aria) b.setAttribute('aria-label', aria); return b; };
@@ -26,6 +26,7 @@ const ICONS = {
   home: 'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10', reset: 'M4 4v6h6M5 10a8 8 0 1 1-1 5', compare: 'M5 21V9M12 21V3M19 21v-8',
   tour: 'M7 4l13 8-13 8z', layers: 'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5', photo: 'M4 7h4l2-3h4l2 3h4v13H4zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
   full: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5', close: 'M5 5l14 14M19 5L5 19', hide: 'M3 3l18 18M10.6 6.1A10 10 0 0 1 22 12a14 14 0 0 1-3 3.6M6.5 7.6A14 14 0 0 0 2 12s3.5 6 10 6a10 10 0 0 0 4-.8',
+  sound: 'M4 9h4l5-4v14l-5-4H4zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11', muted: 'M4 9h4l5-4v14l-5-4H4zM17 9.5l5 5M22 9.5l-5 5',
   quality: 'M4 6h16M4 12h16M4 18h16M9 4v4M15 10v4M8 16v4',
 };
 // a button with a drawn icon and a plain-words label (the label hides on short screens)
@@ -224,9 +225,10 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
     if (!root.requestFullscreen) bFull.hidden = true; // the explorer already fills the window
     const bClose = tool('close', 'Exit', close, 'Close explorer and return to portfolio');
     const bShow = btn('Show controls', () => root.classList.remove('clean'), 'x-show');
-    const bEclipse = btn('Eclipse 2027', () => { scaleSel.value = 'true'; scaleSel.onchange(); time.jd = jdFromDate(new Date('2027-08-02T10:07:00Z')); time.playing = false; time.chosen = true; shownDay = null; select('earth'); });
-    bEclipse.style.cssText = 'position:absolute;right:8px;top:calc(26% + 52px);z-index:6'; root.append(bEclipse);
-    tools.append(scaleSel, bHome, bReset, bCompare, bTour, bView, bQuality, bPhoto, bHide, bFull, bClose);
+    const muteLook = b => { const off = isMuted(); b.querySelector('path').setAttribute('d', ICONS[off ? 'muted' : 'sound']); b.querySelector('span').textContent = off ? 'Unmute' : 'Mute'; b.setAttribute('aria-label', off ? 'Turn music on' : 'Mute music'); b.title = b.getAttribute('aria-label'); };
+    const bMute = tool('sound', 'Mute', () => { setMuted(!isMuted()); muteLook(bMute); }, 'Mute music');
+    muteLook(bMute);
+    tools.append(scaleSel, bHome, bReset, bCompare, bTour, bView, bQuality, bMute, bPhoto, bHide, bFull, bClose);
     function photo() {
       world.scene.updateMatrixWorld(); renderer.render(world.scene, world.camera);
       renderer.domElement.toBlob(blob => {
@@ -529,6 +531,7 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
         }
         if (id === 'pluto') body.append(el('p', 'x-note', 'The four small moons (Styx, Nix, Kerberos, Hydra) are not modelled.'));
       }
+      if (id === 'earth' && panelTab === 'overview') actions.append(btn('Solar eclipse, 2 August 2027', () => { scaleSel.value = 'true'; scaleSel.onchange(); time.jd = jdFromDate(new Date('2027-08-02T10:07:00Z')); time.playing = false; time.chosen = true; shownDay = null; syncTime(); select('earth'); }));
       if (actions.childElementCount) body.append(actions);
     }
 
@@ -596,12 +599,13 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
 
     // ---------- asteroid impact simulation ----------
     async function playFilm() {
+      if (root.querySelector('.sim-cover')) return;
+      const cover = el('div', 'sim-cover', 'Preparing the simulation…'); root.append(cover);
       try {
-        toast('Preparing the simulation…', null, 0);
         if (!film) {
           const { createImpact } = await import('../impact.js');
           if (closed) return;
-          const made = await createImpact({ wrap: root, onStart: () => root.classList.add('cine'), onEnd: () => root.classList.remove('cine') });
+          const made = await createImpact({ wrap: root, onProgress: k => { cover.textContent = `Preparing the simulation… ${Math.round(k * 100)}%`; }, onStart: () => root.classList.add('cine'), onEnd: () => root.classList.remove('cine') });
           if (closed) return made.destroy();
           film ||= made;
           if (film !== made) made.destroy();
@@ -609,7 +613,9 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
         toast('');
         endTour(); skipIntro(); closeSheet();
         film.play();
-      } catch (e) { console.error(e); toast('The simulation could not be loaded: ' + e.message, ['Retry', () => { film = null; playFilm(); }]); }
+        cover.remove();
+      } catch (e) {
+        cover.remove(); console.error(e); toast('The simulation could not be loaded: ' + e.message, ['Retry', () => { film = null; playFilm(); }]); }
     }
     function endFilmIfAny() { if (film?.playing) film.finish(); }
 
@@ -725,7 +731,11 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
       if (next !== now_) { renderer.setPixelRatio(next); sizeKey = ''; fast = 0; }
     }
 
+    let seen = 0, pace = 16.7, odd = false;
     function loop(now) {
+      // a 120 Hz screen would draw everything twice as often for no visible gain here, and heat the phone
+      pace += (Math.min(now - seen, 50) - pace) * .05; seen = now;
+      if (pace < 9.5 && (odd = !odd)) return;
       const raw = (now - last) / 1000, dt = Math.min(raw, .05); last = now; clock += dt;
       if (document.hidden) return;
       smooth(raw);
