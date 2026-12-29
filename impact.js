@@ -34,7 +34,7 @@ export async function createImpact({ wrap, onStart, onEnd, onProgress = () => {}
   video.src = url;
   let playing = false, frame = 0, last = 0, zoom = 1, x = 0, y = 0, hide = 0, shown = '';
 
-  const run = () => video.play().then(() => { start.hidden = true; }).catch(() => { start.hidden = false; });
+  const run = () => video.play().then(() => { start.hidden = true; }).catch(e => { if (e.name === 'NotAllowedError') start.hidden = false; }); // a pause right after play is not a blocked start
   // controls step aside while it runs; a tap brings them back
   function wake() {
     ui.classList.remove('away'); clearTimeout(hide);
