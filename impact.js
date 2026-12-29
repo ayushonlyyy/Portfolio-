@@ -6,16 +6,22 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, wrap, onS
   const hit = V(-.55, .35, .76).normalize(), side = V(0, 1, 0).cross(hit).normalize(), up = hit.clone().cross(side);
   const HIT = 7, BREAK = 13, END = 27;
   // Breaking a planet needs a planet-sized body at extreme speed, so that is what this scenario uses.
-  const shell = new T.SphereGeometry(R, 220, 150).toNonIndexed(), sp = shell.attributes.position, su = shell.attributes.uv;
+  const ball = new T.SphereGeometry(R, 220, 150), bp = ball.attributes.position;
+  for (let i = 0, q = V(); i < bp.count; i++) { q.fromBufferAttribute(bp, i).normalize();
+    const a = q.angleTo(hit) * (1 + .09 * Math.sin(q.x * 13 + 2 * Math.sin(q.y * 9)) * Math.sin(q.z * 11)), r = .3;
+    const h = a < r ? -.17 * (1 - (a / r) ** 2) + .035 * (a / r) ** 6 : .035 * Math.exp(-(((a - r) / .07) ** 2));
+    q.multiplyScalar(R * (1 + h)); bp.setXYZ(i, q.x, q.y, q.z); }
+  ball.computeVertexNormals();
+  const shell = ball.toNonIndexed(), sp = shell.attributes.position, su = shell.attributes.uv, sn = shell.attributes.normal;
   const seeds = Array.from({ length: 36 }, () => V(Math.random() - .5, Math.random() - .5, Math.random() - .5).normalize());
-  const parts = seeds.map(() => ({ p: [], u: [] })), mid = V(), w = V();
+  const parts = seeds.map(() => ({ p: [], u: [], n: [] })), mid = V(), w = V();
   for (let i = 0; i < sp.count; i += 3) {
     mid.set(0, 0, 0); for (let k = 0; k < 3; k++) mid.add(w.fromBufferAttribute(sp, i + k));
     mid.normalize();
     const n = (a, f) => Math.sin(a.y * f + 3 * Math.sin(a.z * f * .7)) + .5 * Math.sin(a.z * f * 2.3 + 2 * Math.sin(a.x * f * 1.9));
     w.set(n(mid, 5), n(V(mid.z, mid.x, mid.y), 6), n(V(mid.y, mid.z, mid.x), 7)).multiplyScalar(.11); mid.add(w).normalize();
     let best = 0, top = -9; seeds.forEach((q, k) => { const v = q.dot(mid) + (k % 7) * .012; if (v > top) { top = v; best = k; } });
-    for (let k = i; k < i + 3; k++) { parts[best].p.push(sp.getX(k), sp.getY(k), sp.getZ(k)); parts[best].u.push(su.getX(k), su.getY(k)); }
+    for (let k = i; k < i + 3; k++) { parts[best].p.push(sp.getX(k), sp.getY(k), sp.getZ(k)); parts[best].u.push(su.getX(k), su.getY(k)); parts[best].n.push(sn.getX(k), sn.getY(k), sn.getZ(k)); }
   }
   const world = new T.Group(); G.add(world); world.visible = false;
   const mantle = new T.ShaderMaterial({ side: T.DoubleSide,
@@ -43,11 +49,11 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, wrap, onS
     for (let t = 0; t < P.length; t += 3) put(t, low);
     const make = (p, u) => { const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(u, 2)); g.computeVertexNormals(); return g; };
     const c = seeds[i].clone().multiplyScalar(R * .9), top = make(P, d.u), base = make(deep, uv);
-    base.setAttribute('home', base.attributes.position.clone());
-    top.setAttribute('normal', new T.Float32BufferAttribute(P.map(x => x / R), 3));
+    base.setAttribute('home', base.attributes.position.clone()); top.setAttribute('normal', new T.Float32BufferAttribute(d.n, 3));
+    
     const m = new T.Group(); for (const g of [top, base]) g.translate(-c.x, -c.y, -c.z);
     m.add(new T.Mesh(top, earth.globe.material), new T.Mesh(base, mantle)); world.add(m);
-    return { m, c, v: V(), spin: V(Math.random() - .5, Math.random() - .5, Math.random() - .5) };
+    return { m, c, o: V(), lag: seeds[i].angleTo(hit), v: V(), spin: V(Math.random() - .5, Math.random() - .5, Math.random() - .5) };
   });
   // thousands of rocks, many small and few large, each with its own path and spin
   const pebble = new T.IcosahedronGeometry(1, 1), pp = pebble.attributes.position;
@@ -58,14 +64,69 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, wrap, onS
   const stones = Array.from({ length: M }, () => { const d = V(Math.random() - .5, Math.random() - .5, Math.random() - .5).normalize();
     return { d, p: V(), v: V(), size: .0015 + Math.random() ** 6 * .016, speed: .02 + Math.random() ** 2 * .12, turn: Math.random() * 6 }; });
   const halo = new T.Sprite(new T.SpriteMaterial({ map: glowMap, color: 0xff7a20, transparent: true, depthWrite: false, blending: T.AdditiveBlending })); world.add(halo); halo.scale.setScalar(R * 1.9); halo.material.opacity = .35; // soft bloom
+  // film finish: copies the finished frame and adds bloom, red halation, soft highlight shoulder and grain
+  let renderer = null, frame = null; const size = new T.Vector2(), fu = { map: { value: null }, px: { value: new T.Vector2() }, t: { value: 0 }, last: { value: null }, blur: { value: 0 } };
+  let prev = null; const was = V();
+  const film = new T.Mesh(new T.PlaneGeometry(2, 2), new T.ShaderMaterial({ uniforms: fu, transparent: true, depthTest: false, depthWrite: false,
+    vertexShader: 'varying vec2 q;void main(){q=uv;gl_Position=vec4(position.xy,0.,1.);}',
+    fragmentShader: `uniform sampler2D map,last;uniform vec2 px;uniform float t,blur;varying vec2 q;
+      void main(){vec3 c=texture2D(map,q).rgb,b=vec3(0.);
+        for(int i=1;i<=${hd ? 32 : 10};i++){float f=float(i),r=sqrt(f/${hd ? '32.' : '10.'}),a=f*2.39996;vec3 x=texture2D(map,q+vec2(cos(a),sin(a))*r*px*26.).rgb;b+=max(x-.68,0.)*(1.-r*.7);}
+        b/=${hd ? '9.' : '3.'};c+=b*.55+vec3(b.r,b.r*.22,0.)*.28;
+        c=mix(c,.8+.2*(1.-exp(-(c-.8)*5.)),step(.8,c));
+        float lum=dot(c,vec3(.299,.587,.114));c=mix(vec3(lum),c,1.08);c*=mix(vec3(.93,.98,1.08),vec3(1.05,1.,.93),smoothstep(.08,.65,lum));c=max((c-.45)*1.07+.45,0.);
+        c=mix(c,texture2D(last,q).rgb,blur);
+        float g=fract(sin(dot(floor(q/px/1.4)+t,vec2(12.9898,78.233)))*43758.5453)-.5;
+        c+=g*.045*(1.-.6*dot(c,vec3(.333)));c*=1.-.28*pow(length(q-.5)*1.3,3.);
+        gl_FragColor=vec4(c,1.);}` }));
+  film.onAfterRender = r => { const at = new T.Vector2(); +T.REVISION >= 165 ? r.copyFramebufferToTexture(prev, at) : r.copyFramebufferToTexture(at, prev); fu.last.value = prev; };
+  const release = () => { frame?.dispose(); prev?.dispose(); frame = prev = fu.map.value = fu.last.value = null; };
+  film.frustumCulled = false; film.renderOrder = 999; G.add(film);
+  film.onBeforeRender = r => { renderer = r; r.getDrawingBufferSize(size);
+    if (!frame || frame.image.width !== size.x || frame.image.height !== size.y) { frame?.dispose(); frame = new T.FramebufferTexture(size.x, size.y); }
+    const at = new T.Vector2(); +T.REVISION >= 165 ? r.copyFramebufferToTexture(frame, at) : r.copyFramebufferToTexture(at, frame);
+    if (!prev || prev.image.width !== size.x || prev.image.height !== size.y) { prev?.dispose(); prev = new T.FramebufferTexture(size.x, size.y); was.copy(cam.position); }
+    fu.blur.value = fu.last.value ? Math.min(.38, .12 + was.distanceTo(cam.position) * 6) : 0; was.copy(cam.position); fu.map.value = frame; fu.last.value ||= null; fu.px.value.set(1 / size.x, 1 / size.y); fu.t.value = (performance.now() % 997) / 7; };
+  // ray-marched dust: real depth, lit and self-shadowed along the Sun direction
+  const du = { sun: { value: V(-1, 0, 0) }, eye: { value: V() }, age: { value: 0 }, hit: { value: hit } };
+  const dust = new T.Mesh(new T.SphereGeometry(R * 2.2, 48, 32), new T.ShaderMaterial({ uniforms: du, transparent: true, depthWrite: false, side: T.BackSide,
+    vertexShader: 'varying vec3 p;void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+    fragmentShader: `uniform vec3 sun,eye,hit;uniform float age;varying vec3 p;const float R=${R.toFixed(3)};
+      float h(vec3 a){return fract(sin(dot(a,vec3(127.1,311.7,74.7)))*43758.5453);}
+      float nz(vec3 a){vec3 i=floor(a),f=fract(a);f=f*f*(3.-2.*f);return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x),mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x),f.y),mix(mix(h(i+vec3(0,0,1)),h(i+vec3(1,0,1)),f.x),mix(h(i+vec3(0,1,1)),h(i+1.),f.x),f.y),f.z);}
+      float dens(vec3 x){float r=length(x)/R,w=1.+age*.09;float shell=smoothstep(.7,1.,r)*(1.-smoothstep(w,w+.5,r));
+        float n=nz(x*11.-normalize(x)*age*.5)*.65+nz(x*29.)*.35;return shell*smoothstep(.5,.85,n)*(.07+1.5*pow(max(dot(normalize(x),hit),0.),2.));}
+      void main(){vec3 d=normalize(p-eye);float b=dot(eye,d),k=b*b-dot(eye,eye)+R*R*4.84;if(k<0.)discard;
+        float a=max(-b-sqrt(k),0.),z=-b+sqrt(k),kc=b*b-dot(eye,eye)+R*R*.3;if(kc>0.&&-b-sqrt(kc)>0.)z=min(z,-b-sqrt(kc));
+        float st=(z-a)/${hd ? '28.' : '10.'},T_=1.;vec3 col=vec3(0.),x=eye+d*(a+st*h(p*91.));
+        for(int i=0;i<${hd ? 28 : 10};i++){float q=dens(x);if(q>.01){float al=1.-exp(-q*st*9.);float light=exp(-(dens(x+sun*.04)+dens(x+sun*.11))*1.6);
+          vec3 c=vec3(.42,.35,.29)*(.12+1.*light)+vec3(.5,.13,.02)*smoothstep(1.15,.75,length(x)/R);col+=T_*al*c;T_*=1.-al;}x+=d*st;}
+        float o=(1.-T_)*min(age/3.,1.)*mix(1.,.4,smoothstep(12.,19.,age));if(o<.01)discard;gl_FragColor=vec4(col/max(1.-T_,.01),o*.65);}` }));
+  dust.visible = false; world.add(dust);
+  const key = new T.DirectionalLight(0xfff1df, 2); key.castShadow = true; key.shadow.mapSize.setScalar(hd ? 2048 : 1024); key.shadow.bias = -.0008;
+  Object.assign(key.shadow.camera, { left: -1, right: 1, top: 1, bottom: -1, near: .1, far: 4 }); key.shadow.camera.updateProjectionMatrix(); world.add(key, key.target, new T.HemisphereLight(0x33507a, 0x140a06, .5));
+  let hadShadows = null;
+  // clouds ride on the fragments in two layers, cleared from the crater; they never cover broken edges
+  const cloudMap = new T.TextureLoader().load(`assets/planets/earth-clouds${hd ? '-hd' : ''}.webp`), cu = { map: { value: cloudMap }, sun: du.sun, hit: { value: hit } };
+  const cloudMat = new T.ShaderMaterial({ uniforms: cu, transparent: true, depthWrite: false,
+    vertexShader: 'attribute vec3 home;varying vec2 t;varying vec3 h0,n;void main(){t=uv;h0=home;n=normalize(mat3(modelMatrix)*normal);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+    fragmentShader: 'uniform sampler2D map;uniform vec3 hit;varying vec2 t;varying vec3 h0,n;void main(){vec3 s=normalize(-vec3(11.2,0.,0.));float a=texture2D(map,t).r*.6*smoothstep(.33,.55,acos(clamp(dot(normalize(h0),hit),-1.,1.)));if(a<.02)discard;gl_FragColor=vec4(vec3(.85)*(.06+.94*max(dot(normalize(n),s),0.)),a);}' });
+  chunks.forEach(k => { const top = k.m.children[0].geometry; k.m.children.forEach(o => { o.castShadow = o.receiveShadow = true; });
+    for (const lift of [1.007, 1.015]) { const g = top.clone(), a = g.attributes.position, home = [];
+      for (let i = 0; i < a.count; i++) { const x = a.getX(i) + k.c.x, y = a.getY(i) + k.c.y, z = a.getZ(i) + k.c.z; home.push(x, y, z); a.setXYZ(i, x * lift - k.c.x, y * lift - k.c.y, z * lift - k.c.z); }
+      g.setAttribute('home', new T.Float32BufferAttribute(home, 3)); k.m.add(new T.Mesh(g, cloudMat)); }
+    k.mass = top.attributes.position.count; k.rad = R * .9 * Math.sqrt(k.mass / shell.attributes.position.count); });
+  rocks.castShadow = rocks.receiveShadow = true;
   const shells = [];
   let broken = false;
-  const restore = () => { broken = false; world.visible = false; earth.globe.visible = true; shells.forEach(o => { o.visible = true; }); };
+  const restore = () => { release(); if (renderer && hadShadows !== null) renderer.shadowMap.enabled = hadShadows; hadShadows = null; broken = false; world.visible = false; earth.globe.visible = true; shells.forEach(o => { o.visible = true; }); };
   const shatter = () => { broken = true; world.visible = true; earth.globe.visible = false;
-    shells.length = 0; G.children.forEach(o => { if (o.isMesh && o !== rock) { shells.push(o); o.visible = false; } });
+    shells.length = 0; G.children.forEach(o => { if (o.isMesh && o !== rock && o !== film) shells.push(o); if (o.material?.alphaMap) o.visible = false; });
     stones.forEach(q => { q.p.copy(q.d).multiplyScalar(R * (.75 + Math.random() * .25)); q.v.copy(q.d).addScaledVector(hit, -.3).multiplyScalar(q.speed * (1 + .8 * Math.max(0, q.d.dot(hit)))); });
-    chunks.forEach(k => { k.m.position.copy(k.c); k.m.rotation.set(0, 0, 0);
-      k.v.copy(k.c).normalize().multiplyScalar(.035 + Math.random() * .045 + .05 * Math.max(0, k.c.dot(hit) / (R * .8))).addScaledVector(hit, -.015); }); };
+    chunks.forEach(k => { k.o.set(0, 0, 0); k.m.position.copy(k.c); k.m.rotation.set(0, 0, 0);
+      k.v.copy(k.c).normalize().multiplyScalar((.014 + .022 * Math.max(0, k.c.dot(hit) / (R * .9))) * Math.min(1.8, Math.sqrt(1500 / k.mass))); });
+    const total = chunks.reduce((n, k) => n + k.mass, 0), drift = chunks.reduce((v, k) => v.addScaledVector(k.v, k.mass / total), V());
+    chunks.forEach(k => { k.v.sub(drift).addScaledVector(hit, -.008); }); };
   const tex = new T.TextureLoader(), res = hd ? '-hd' : '';
   if (hd) tex.load('assets/planets/earth-hd.webp', t => { t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; earth.globe.material.map = t; earth.globe.material.needsUpdate = true; });
   G.add(new T.Mesh(new T.SphereGeometry(R * 1.002, 128, 96), new T.MeshStandardMaterial({ color: 0xffffff, alphaMap: tex.load(`assets/planets/earth-clouds${res}.webp`), transparent: true, depthWrite: false, roughness: 1 })));
@@ -91,7 +152,7 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, wrap, onS
   const glow = color => { const s = new T.Sprite(new T.SpriteMaterial({ map: glowMap, color, transparent: true, depthWrite: false, blending: T.AdditiveBlending })); G.add(s); return s; };
   const plasma = glow(0xff8a3a), flash = glow(0xffe2b0);
   const u = { hit: { value: hit }, t: { value: -1 } };
-  G.add(new T.Mesh(new T.SphereGeometry(R * 1.004, 128, 96), new T.ShaderMaterial({ uniforms: u, transparent: true, depthWrite: false,
+  const decal = new T.Mesh(new T.SphereGeometry(R * 1.004, 128, 96), new T.ShaderMaterial({ uniforms: u, transparent: true, depthWrite: false,
     vertexShader: 'varying vec3 n;void main(){n=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
     fragmentShader: `uniform vec3 hit;uniform float t;varying vec3 n;void main(){if(t<0.)discard;
       float a=acos(clamp(dot(normalize(n),hit),-1.,1.)),w=sin(n.x*90.)*sin(n.y*80.)*sin(n.z*70.);
@@ -99,7 +160,7 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, wrap, onS
       float crater=1.-smoothstep(.05,.09,a+w*.012),hot=(1.-smoothstep(0.,.07,a))*max(.15,1.-t/10.);
       float dust=(1.-smoothstep(0.,.05+t*.09,a+w*.05))*min(t/3.,1.)*.75;
       vec3 c=mix(vec3(.22,.17,.13),vec3(.05,.03,.02),crater);c=mix(c,vec3(1.,.38,.06),hot);c=mix(c,vec3(1.,.9,.75),ring);
-      gl_FragColor=vec4(c,clamp(max(max(dust,crater),ring*.45),0.,1.));}` })));
+      gl_FragColor=vec4(c,clamp(max(max(dust,crater),ring*.45),0.,1.));}` })); G.add(decal);
   const N = hd ? 2600 : 700, pos = new Float32Array(N * 3), eg = new T.BufferGeometry(); eg.setAttribute('position', new T.BufferAttribute(pos, 3));
   const debris = new T.Points(eg, new T.PointsMaterial({ map: glowMap, color: 0xb59a82, size: .011, opacity: .85, transparent: true, depthWrite: false }));
   debris.frustumCulled = false; G.add(debris);
@@ -112,14 +173,17 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, wrap, onS
   ui.style.cssText = 'position:absolute;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px) + 24px);text-align:center;color:#fff;z-index:8;text-shadow:0 1px 6px #000';
   ui.innerHTML = '<p></p><button type="button">Skip</button><p style="font-size:11px;opacity:.7">Artistic visualisation: slowed down, sizes enlarged</p>';
   const [caption, skip] = ui.children;
-  let time = -1, yaw = 0, pitch = 0;
-  const finish = () => { if (time < 0) return; restore(); time = -1; G.visible = false; ui.remove(); onEnd(); };
+  let time = -1, yaw = 0, pitch = 0, boomed = false;
+  const cue = detail => dispatchEvent(new CustomEvent('space-audio', { detail }));
+  // the music bar and eclipse button step aside while the film plays
+  const overlays = show => document.querySelectorAll('.x-root button').forEach(b => { const el = b.textContent === 'Eclipse 2027' ? b : b.getAttribute('aria-label') === 'Play or pause' ? b.parentElement : null; if (el) el.style.visibility = show ? '' : 'hidden'; });
+  const finish = () => { if (time < 0) return; restore(); overlays(true); cue('end'); time = -1; G.visible = false; ui.remove(); onEnd(); };
   skip.onclick = finish;
   const look = (dist, s, h) => hit.clone().multiplyScalar(dist).addScaledVector(side, s).addScaledVector(up, h);
   return {
     get playing() { return time >= 0; }, finish, destroy: finish,
     orbit(dx, dy) { yaw -= dx * .006; pitch = Math.max(-.9, Math.min(.9, pitch - dy * .004)); },
-    play() { if (time >= 0) return; time = yaw = pitch = 0; launch(); G.visible = true; wrap.append(ui); onStart(); },
+    play() { if (time >= 0) return; time = yaw = pitch = 0; launch(); overlays(false); boomed = false; cue('approach'); G.visible = true; wrap.append(ui); onStart(); },
     update(dt) {
       if (time < 0) return;
       const step = Math.min(dt, .05), since = time - HIT; time += step;
@@ -130,14 +194,24 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, wrap, onS
       plasma.visible = air > 0 && since < 0; plasma.position.copy(rock.position); plasma.scale.setScalar(.06 + air * .08);
       flash.visible = since >= 0 && since < 5; flash.position.copy(hit).multiplyScalar(R * 1.03);
       flash.scale.setScalar(.1 + ease(since / 1.2) * .32); flash.material.opacity = clamp(1 - since / 5);
+      if (since >= 0 && !boomed) { boomed = true; cue('impact'); } // same frame as the visible collision
       u.t.value = since < 0 ? -1 : since; debris.visible = since >= 0;
       if (since >= 0) {
-        if (time > BREAK && !broken) shatter();
-        if (broken) chunks.forEach(k => { k.v.addScaledVector(k.m.position, -.12 * step); k.m.position.addScaledVector(k.v, step * 1.6); k.m.rotation.x += k.spin.x * step * .5; k.m.rotation.y += k.spin.y * step * .5; });
-        if (broken) { stones.forEach((q, i) => { const r = Math.max(q.p.length(), R * .6); q.v.addScaledVector(q.p, -.0016 * step / (r * r * r)); q.p.addScaledVector(q.v, step);
+        if (since > .5 && !broken) shatter();
+        if (broken) decal.visible = false;
+        if (time > BREAK) shells.forEach(o => { o.visible = false; });
+        if (broken) chunks.forEach(k => {
+          const open = ease((since - .8 - k.lag * 2.2) / 3), go = time - BREAK - k.lag * 1.3;
+          if (go > 0) { k.v.addScaledVector(k.m.position, -.022 * step); k.o.addScaledVector(k.v, step * ease(go / 3) * 1.4); k.m.rotation.x += k.spin.x * step * .25; k.m.rotation.y += k.spin.y * step * .25; }
+          k.m.position.copy(k.c).multiplyScalar(1 + .06 * open).add(k.o);
+          const low = R * .86, len = k.m.position.length(); if (len < low) { const out = k.m.position.clone().divideScalar(len || 1), fall = Math.min(0, k.v.dot(out)); k.v.addScaledVector(out, -fall); k.o.addScaledVector(out, low - len); k.m.position.addScaledVector(out, low - len); } });
+        rocks.visible = time > BREAK; if (time > BREAK) { stones.forEach((q, i) => { const r = Math.max(q.p.length(), R * .6); q.v.addScaledVector(q.p, -.0016 * step / (r * r * r));
+          if (i % 4 === 0) for (const k of chunks) { const dx = q.p.x - k.m.position.x, dy = q.p.y - k.m.position.y, dz = q.p.z - k.m.position.z, d2 = dx * dx + dy * dy + dz * dz; if (d2 < .09) { const f = -2e-7 * k.mass * step / Math.pow(d2 + .004, 1.5); q.v.x += dx * f; q.v.y += dy * f; q.v.z += dz * f; } } q.p.addScaledVector(q.v, step);
           one.position.copy(q.p); one.rotation.set(q.turn + time * q.turn * .2, q.turn * 2, time * .3); one.scale.setScalar(q.size); one.updateMatrix(); rocks.setMatrixAt(i, one.matrix); }); rocks.instanceMatrix.needsUpdate = true; }
-        if (broken) for (let i = 0; i < chunks.length; i++) for (let j = i + 1; j < chunks.length; j++) { const a = chunks[i], b = chunks[j], d = b.m.position.clone().sub(a.m.position), l = d.length(), min = R * .24;
-          if (l < min && l > 1e-5 && time > BREAK + 1.5) { d.divideScalar(l); const hitV = Math.min(0, b.v.clone().sub(a.v).dot(d)) * .8; a.v.addScaledVector(d, hitV); b.v.addScaledVector(d, -hitV); a.m.position.addScaledVector(d, (l - min) * .2); b.m.position.addScaledVector(d, (min - l) * .2); } }
+        if (broken && time > BREAK + 1.5) for (let i = 0; i < chunks.length; i++) for (let j = i + 1; j < chunks.length; j++) { const a = chunks[i], b = chunks[j], d = b.m.position.clone().sub(a.m.position), l = d.length(), min = (a.rad + b.rad) * .55;
+          if (l < min && l > 1e-5) { d.divideScalar(l); const close = b.v.clone().sub(a.v).dot(d); if (close < 0) { const J = -1.3 * close / (1 / a.mass + 1 / b.mass); a.v.addScaledVector(d, -J / a.mass); b.v.addScaledVector(d, J / b.mass); a.spin.addScaledVector(d, .2); b.spin.addScaledVector(d, -.2); } } }
+        if (broken) { earth.m.updateMatrixWorld(); earth.m.worldToLocal(du.sun.value.set(0, 0, 0)).normalize(); key.position.copy(du.sun.value).multiplyScalar(2); du.eye.value.copy(cam.position); earth.m.worldToLocal(du.eye.value); du.age.value = since; dust.visible = true; }
+        if (renderer && hadShadows === null) { hadShadows = renderer.shadowMap.enabled; renderer.shadowMap.enabled = true; }
         const slow = step * (since < 6 ? .3 : .7); // slow motion just after the hit
         bits.forEach((b, i) => {
           const r = b.p.length();
@@ -146,10 +220,10 @@ export function createImpact(T, { scene, cam, earth, glowMap, rockMap, wrap, onS
         });
         eg.attributes.position.needsUpdate = true;
       }
-      const SHOTS = [[0, 2.6, 1.5, .6, 0, 38], [3.5, 1.7, 1.1, .4, .5, 34], [5.6, 1.2, .75, .25, 1, 22], [7.4, 2, .9, .5, .6, 40], [9.5, .95, .5, .22, 1, 30], [12, 1.5, -.6, .5, .6, 36], [18, 3.3, .4, 1, 0, 40]];
+      const SHOTS = [[0, 2.6, 1.5, .6, 0, 38], [3.5, 1.7, 1.1, .4, .5, 34], [5.6, 1.2, .75, .25, 1, 22], [7.4, 2, .9, .5, .6, 40], [9.5, .95, .5, .22, 1, 30], [12, 1.5, -.6, .5, .6, 36], [18, 2.8, 1.2, .8, 0, 42], [27, 3.4, 1.5, .9, 0, 44]];
       let i = 0; while (i < SHOTS.length - 2 && time > SHOTS[i + 1][0]) i++;
       const a = SHOTS[i], b = SHOTS[i + 1], x = ease((time - a[0]) / (b[0] - a[0])), v = a.map((n, k) => n + (b[k] - n) * x);
-      const at = look(v[1], v[2], v[3]); cam.fov = v[5]; cam.updateProjectionMatrix();
+      const at = look(v[1], v[2], v[3]).multiplyScalar(cam.aspect < 1 ? Math.min(2, cam.aspect ** -.8) : 1); // tall phone screens step back cam.fov = v[5]; cam.updateProjectionMatrix();
 at.applyAxisAngle(up, yaw).applyAxisAngle(side, pitch);
       earth.m.updateMatrixWorld();
       cam.position.copy(earth.m.localToWorld(at));
