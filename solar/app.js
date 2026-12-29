@@ -601,7 +601,7 @@ export async function openExplorer({ start, film: wantFilm, onClose }) {
         if (!film) {
           const { createImpact } = await import('../impact.js');
           if (closed) return;
-          const made = await createImpact({ wrap: root, onStart: () => root.classList.add('cine'), onEnd: () => root.classList.remove('cine') });
+          const made = await createImpact({ wrap: root, onProgress: k => toast(`Preparing the simulation… ${Math.round(k * 100)}%`, null, 0), onStart: () => root.classList.add('cine'), onEnd: () => root.classList.remove('cine') });
           if (closed) return made.destroy();
           film ||= made;
           if (film !== made) made.destroy();
