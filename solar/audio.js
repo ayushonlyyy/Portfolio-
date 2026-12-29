@@ -5,6 +5,11 @@ const FILES = { music: 'assets/music/track1.mp3', sun: 'assets/audio/sun_heliose
 const LEVEL = { music: .4, sun: .64 };
 const FAR = .09, CLOSE = .18; // apparent size of the Sun (radius / distance) where the fade starts and ends
 
+const KEY = 'solar-muted';
+let muted = (() => { try { return localStorage.getItem(KEY) === '1'; } catch { return false; } })();
+export const isMuted = () => muted;
+export function setMuted(v) { muted = v; try { localStorage.setItem(KEY, v ? '1' : '0'); } catch {} dispatchEvent(new CustomEvent('space-mute')); }
+
 export function createAudio() {
   document.querySelectorAll('audio').forEach(a => a.pause()); // no double playback with the portfolio player
   const ac = new AbortController(), on = (t, e, f) => t.addEventListener(e, f, { signal: ac.signal });
@@ -19,7 +24,7 @@ export function createAudio() {
       const g = goal(name), step = film ? .25 : .025; // about 2 s for a full fade
       c.gain += Math.max(-step, Math.min(step, g - c.gain));
       c.a.volume = Math.max(0, Math.min(1, c.gain * LEVEL[name]));
-      const want = c.gain > .001;
+      const want = !muted && c.gain > .001;
       // a blocked autoplay is retried on the next tap
       if (want && c.a.paused) c.a.play().catch(() => {});
       else if (!want && !c.a.paused) c.a.pause(); // pausing keeps the position
@@ -27,6 +32,7 @@ export function createAudio() {
   }
   const timer = setInterval(tick, 50);
   on(window, 'space-audio', e => { film = e.detail !== 'end'; tick(); });
+  on(window, 'space-mute', tick);
   on(document, 'pointerdown', () => setTimeout(tick));
   tick();
   return {

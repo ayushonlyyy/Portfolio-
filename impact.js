@@ -1,5 +1,6 @@
 // Asteroid impact simulation: an artistic visualisation shown full screen with its own controls.
 import { prefetch } from './solar/loader.js';
+import { isMuted, setMuted } from './solar/audio.js';
 
 const FILE = 'assets/film/impact.mp4', SIZE = 12616260, HIT = 4.8, FRAME = 1 / 30;
 const PHASES = [[0, 'Approach'], [4, 'Entry'], [HIT, 'Impact'], [6, 'Ejecta'], [8, 'Aftermath']];
@@ -24,7 +25,7 @@ export async function createImpact({ wrap, onStart, onEnd, onProgress = () => {}
       <div class="sim-read"><span class="sim-phase" aria-live="polite"></span><span class="sim-clock"></span></div>
       <input type="range" min="0" max="1000" value="0" aria-label="Timeline">
       <div class="sim-row">${PHASES.map(([t, n]) => `<button type="button" data-t="${t}">${n}</button>`).join('')}</div>
-      <div class="sim-row">${b('play', 'Pause')}${b('back', '◂ Step')}${b('next', 'Step ▸')}${b('speed', 'Speed 1×')}${b('loop', 'Loop')}${b('out', 'Zoom −')}${b('in', 'Zoom +')}${b('replay', 'Replay')}${b('exit', 'Exit')}</div>
+      <div class="sim-row">${b('play', 'Pause')}${b('back', '◂ Step')}${b('next', 'Step ▸')}${b('speed', 'Speed 1×')}${b('loop', 'Loop')}${b('out', 'Zoom −')}${b('in', 'Zoom +')}${b('sound', 'Sound on')}${b('replay', 'Replay')}${b('exit', 'Exit')}</div>
       <p class="sim-note">Artistic simulation · sizes and time are not to scale</p></div>`;
   wrap.append(box);
   const $ = s => box.querySelector(s);
@@ -68,6 +69,7 @@ export async function createImpact({ wrap, onStart, onEnd, onProgress = () => {}
     x = Math.max(-mx, Math.min(mx, x)); y = Math.max(-my, Math.min(my, y));
     video.style.transform = zoom > 1 ? `translate(${x}px,${y}px) scale(${zoom})` : '';
   }
+  const voice = () => { video.muted = isMuted(); act('sound').textContent = isMuted() ? 'Sound off' : 'Sound on'; };
   const toggle = () => { if (video.paused) run(); else video.pause(); };
   const ACTS = {
     play: toggle,
@@ -77,6 +79,7 @@ export async function createImpact({ wrap, onStart, onEnd, onProgress = () => {}
     loop: () => { video.loop = !video.loop; act('loop').setAttribute('aria-pressed', video.loop); },
     out: () => { zoom = Math.max(1, zoom - .25); place(); },
     in: () => { zoom = Math.min(2, zoom + .25); place(); },
+    sound: () => { setMuted(!isMuted()); voice(); },
     replay: () => { seek(0); run(); },
     exit: () => finish(),
   };
@@ -105,7 +108,7 @@ export async function createImpact({ wrap, onStart, onEnd, onProgress = () => {}
     play() {
       if (playing) return;
       playing = true; box.hidden = false; zoom = 1; x = y = 0; place(); shown = '';
-      video.playbackRate = 1; video.loop = false; act('speed').textContent = 'Speed 1×'; act('loop').setAttribute('aria-pressed', false);
+      voice(); video.playbackRate = 1; video.loop = false; act('speed').textContent = 'Speed 1×'; act('loop').setAttribute('aria-pressed', false);
       seek(0); dispatchEvent(new CustomEvent('space-audio', { detail: 'film' })); onStart(); wake(); tick(); run();
     },
     destroy() { finish(); video.removeAttribute('src'); video.load(); URL.revokeObjectURL(url); box.remove(); },

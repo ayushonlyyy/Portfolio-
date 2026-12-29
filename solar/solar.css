@@ -181,3 +181,4 @@
 .x-root .sim-ui input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:#fff6}
 .x-root .sim-ui input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;margin-top:-6px;border-radius:50%;background:#ff8a3a;border:0}
 .x-root .sim-ui input[type=range]::-moz-range-track{height:4px;background:#fff6}
+.sim-cover{position:absolute;inset:0;z-index:29;background:#000;display:grid;place-items:center;text-align:center;letter-spacing:.14em;pointer-events:auto}
