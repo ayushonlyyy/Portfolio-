@@ -1,0 +1,29 @@
+/* Premium layer: additive only. Remove the two tags in index.html to revert. */
+/* Buttons: shared feel, each keeps its own shape and colour */
+:is(.btn,.lab-button,.bkc button,.nv button,.bt a,.bt button,.x-portal-go button,.links a,#g3b,#pm-mode){touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:translate .25s,scale .15s,box-shadow .25s,background-color .25s,color .25s}
+:is(.btn,.lab-button,.bkc button,.nv button,.bt a,.bt button,.x-portal-go button,.links a,#g3b):active:not(:disabled){scale:.96}
+@media(hover:hover){:is(.btn,.lab-button,.bt a,.bt button,.x-portal-go button,.links a,#g3b):hover:not(:disabled){translate:0 -2px;box-shadow:0 0 0 1px var(--brass),0 10px 22px #0006}}
+:is(a,button,[tabindex]):focus-visible{outline:2px solid var(--brass);outline-offset:3px}
+
+/* Navigation indicator */
+#dots a{transition:color .25s}
+#dots a:hover{color:var(--vellum)}
+#pm-ind{position:absolute;left:0;bottom:6px;height:1px;width:0;background:var(--brass);pointer-events:none;transition:translate .45s cubic-bezier(.2,.8,.2,1),width .45s cubic-bezier(.2,.8,.2,1)}
+
+/* Image hover */
+@media(hover:hover){#apod img,#pw img{transition:scale .9s cubic-bezier(.2,.8,.2,1)}#apod img:hover,#pw:hover img{scale:1.025}}
+
+#pm-mode{display:block;margin:12px auto 0;min-height:44px;padding:0 18px;border:1px solid #8fa3bb66;border-radius:99px;background:#05070ce6;color:var(--vellum);font:inherit;cursor:pointer}
+
+/* Lightweight mode: same colours, less GPU work */
+html.lite :is(#dots,nav){backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+html.lite :is(.cw,.wrap){filter:none}
+html.lite #pm-ind{transition:none}
+@media(prefers-reduced-motion:reduce){#pm-ind,#apod img,#pw img{transition:none}}
+
+/* Headings on paper cards take the card's ink, not the page's cream */
+:is(.card2,.card,.paper,.fb,#cinema) :is(h2,h3){color:inherit!important}
+@media(pointer:coarse){
+:is(.lab-button,#cp,.links a,.tb,#thm,#snd,#earth-zoom,#sk,#vo){min-height:44px}
+.cb{min-width:44px;min-height:44px}
+}
