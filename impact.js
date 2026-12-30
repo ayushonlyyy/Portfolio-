@@ -1,6 +1,18 @@
 // Asteroid impact simulation: an artistic visualisation shown full screen with its own controls.
-import { prefetch } from './solar/loader.js';
-import { isMuted, setMuted } from './solar/audio.js';
+
+const KEY = 'solar-muted';
+let muted = (() => { try { return localStorage.getItem(KEY) === '1'; } catch { return false; } })();
+const isMuted = () => muted;
+const setMuted = v => { muted = v; try { localStorage.setItem(KEY, v ? '1' : '0'); } catch {} };
+// downloads the film once, reporting progress, and keeps it on the device
+async function prefetch(file, { onBytes }) {
+  const res = await fetch(file);
+  if (!res.ok) throw new Error('server answered ' + res.status);
+  const parts = [], reader = res.body.getReader();
+  let got = 0;
+  for (;;) { const { done, value } = await reader.read(); if (done) break; parts.push(value); got += value.length; onBytes(got); }
+  await (await caches.open('solar-planets-v1')).put(file, new Response(new Blob(parts)));
+}
 
 const FILE = 'assets/film/impact.mp4', SIZE = 12616260, HIT = 4.8, FRAME = 1 / 30;
 const PHASES = [[0, 'Approach'], [4, 'Entry'], [HIT, 'Impact'], [6, 'Ejecta'], [8, 'Aftermath']];
