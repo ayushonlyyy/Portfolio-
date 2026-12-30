@@ -136,7 +136,7 @@ export function addOrbits(root, T, app, missions) {
     if (it.model !== undefined) return it.model;
     it.model = null;
     queue = queue.then(async () => {
-      const model = await missions.load(it.file || MISSIONS[it.name].file), wrap = new T.Group();
+      const model = await missions.load(it.file || MISSIONS[it.name].file, true) /* light copy for the moving scene */, wrap = new T.Group();
       // the Apophis file is shape only (no material), so it gets a plain stony surface
       if (it.file === 'apophis.glb') model.traverse(o => { if (o.isMesh) { o.material.dispose(); o.material = new T.MeshStandardMaterial({ color: 0x9a8b7a, roughness: .95, metalness: 0 }); } });
       const bx = fitBox(T, model), size = bx.getSize(V()), fit = 1 / Math.max(size.x, size.y, size.z);
@@ -215,7 +215,7 @@ export function addOrbits(root, T, app, missions) {
       }
     }
   }
-  function trace(it, at, count) { const arr = it.line.geometry.attributes.position; for (let k = 0; k <= count; k++) at(k / count).toArray(arr.array, k * 3); arr.needsUpdate = true; }
+  function trace(it, at, count) { const arr_ = it.line; if (!arr_.visible && !SATS[it.name] && !it.v) return; const arr = it.line.geometry.attributes.position; for (let k = 0; k <= count; k++) at(k / count).toArray(arr.array, k * 3); arr.needsUpdate = true; }
 
   function frame(dt, still) {
     const k0 = blend; blend = still ? (dir > 0 ? 1 : 0) : Math.max(0, Math.min(1, blend + dir * dt / 1.6));
