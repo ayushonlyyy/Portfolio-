@@ -93,11 +93,11 @@ async function start(){let box,map;try{
   $('earth-reset')?.addEventListener('click',()=>map.flyTo({...home(),duration:still?0:1800}));
   box.addEventListener('pointerdown',()=>held=true);
   addEventListener('pointerup',()=>held=false);addEventListener('pointercancel',()=>held=false);
-  new IntersectionObserver(e=>seen=e[0].isIntersecting).observe(box);
+  new IntersectionObserver(e=>{const v=e[0].isIntersecting;if(v&&!seen)requestAnimationFrame(tick);seen=v}).observe(box);
   const tick=t=>{const dt=Math.min(t-last,50);last=t;
     // Spin only while far out, so a city never drifts away while you look at it.
     if(spin&&seen&&!held&&!map.isMoving()&&map.getZoom()<3.5){const c=map.getCenter();map.jumpTo({center:[c.lng+dt*.004,c.lat]})}
-    requestAnimationFrame(tick)};
+    if(seen)requestAnimationFrame(tick)};
   requestAnimationFrame(tick);
 }catch(e){console.warn('3D Earth unavailable, keeping the 2D globe',e);map?.remove();box?.remove();old.style.display=''}}
 if(old)new IntersectionObserver((e,o)=>{if(e[0].isIntersecting){o.disconnect();start()}},{rootMargin:'600px'}).observe(old);
