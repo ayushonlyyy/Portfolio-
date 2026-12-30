@@ -59,12 +59,12 @@ export function addOrbits(root, T, app, missions) {
     holding: false, body: null,
     rotate(dx, dy) { turn.x += dx * .008; turn.y = Math.max(-1.2, Math.min(1.2, turn.y + dy * .006)); },
     zoom(f) { zoom = Math.max(.6, Math.min(3, zoom * f)); },
-    back() { view.holding = false; view.body = null; dir = -1; token++; panel.style.display = 'none'; },
+    back() { endTrip(); view.holding = false; view.body = null; dir = -1; token++; panel.style.display = 'none'; },
   };
   const unload = () => { dispose(holder); holder.clear(); holder.visible = false; };
   const open = async (item, html) => {
     menu.style.display = 'none';
-    unload(); focus = item; dir = 1; turn = { x: 0, y: 0 }; zoom = 1;
+    unload(); endTrip(); focus = item; dir = 1; turn = { x: 0, y: 0 }; zoom = 1;
     const mine = ++token;
     view.holding = true; view.body = item.body || null;
     app.enter(view);
@@ -156,6 +156,75 @@ export function addOrbits(root, T, app, missions) {
   const comet = new T.Group(); comet.add(soft()); for (let k = 1; k < 9; k++) { const s = soft(); s.material.opacity = .5 - k * .05; s.position.z = k * .28; s.scale.setScalar(1 - k * .06); comet.add(s); }
   comet.visible = false; group.add(comet);
 
+  // ---------- Apophis 2029: the trip from the chosen date to the flyby ----------
+  const CLOSEST = 2462240.407, CRUISE = 25, PASS = 30; // 13 April 2029 21:46 UT; playback seconds
+  const trip = { journey: true, name: 'trip', pos: V() };
+  let tripT = 0, tripOn = true, tripMix = 0, from = 0, home = null, ui = null;
+  const ringLine = line('#7fd8ff', 129); ringLine.visible = false;
+  const earthTag = tag('Earth', '#7fb8ff', () => {}), ringTag = tag('Satellite ring, 36,000 km up', '#7fd8ff', () => {});
+  const endTrip = () => { if (home !== null) time.jd = home; home = null; ringLine.visible = false; earthTag.style.display = ringTag.style.display = 'none'; };
+  function startTrip() {
+    menu.style.display = tm.style.display = 'none';
+    unload(); endTrip(); home = time.jd; from = Math.min(Math.max(time.jd, 2461406), CLOSEST - 30);
+    focus = trip; dir = 1; turn = { x: 0, y: 0 }; zoom = 1; tripT = 0; tripOn = true; tripMix = 0; token++;
+    view.holding = true; view.body = null; app.enter(view);
+    panel.style.display = 'block'; panel.scrollTop = 0;
+    panel.innerHTML = `<button type="button" data-back style="${css};float:right;margin:0 0 6px 8px">Exit</button><b>Apophis: the road to 2029</b><div data-read style="margin:4px 0;font-size:15px"></div>
+      <button type="button" data-play style="${css}">Pause</button> <button type="button" data-again style="${css}">Replay</button> <button type="button" data-pass style="${css}">Jump to flyby</button>
+      <input type="range" min="0" max="${CRUISE + PASS}" step="0.1" value="0" aria-label="Journey position" style="width:100%;margin-top:8px">
+      <small>Positions from JPL Horizons; between its data points the path is estimated. Sizes are not to scale. Apophis will not hit Earth.</small>`;
+    const q = s => panel.querySelector(s);
+    ui = { read: q('[data-read]'), play: q('[data-play]'), bar: q('input') };
+    q('[data-back]').onclick = () => app.leave();
+    ui.play.onclick = () => { if (tripT >= CRUISE + PASS) tripT = 0; tripOn = !tripOn; };
+    q('[data-again]').onclick = () => { tripT = 0; tripOn = true; };
+    q('[data-pass]').onclick = () => { tripT = CRUISE; tripOn = true; };
+    ui.bar.oninput = () => { tripT = +ui.bar.value; tripOn = false; };
+  }
+  function stepTrip(dt) { // moves the date; called before positions are worked out
+    if (focus !== trip || !view.holding) return;
+    if (tripOn) tripT = Math.min(CRUISE + PASS, tripT + dt);
+    if (tripT >= CRUISE + PASS) tripOn = false;
+    if (tripT < CRUISE) time.jd = from + (CLOSEST - 1.2 - from) * (tripT / CRUISE);
+    else { const u = (tripT - CRUISE) / PASS * 2 - 1; time.jd = CLOSEST + .8 * u * (.2 + .8 * u * u); } // slowest at the closest point
+    const date = new Date((time.jd - 2440587.5) * 864e5), near = tripT >= CRUISE && hermite(NEAR, time.jd);
+    const days = Math.round(CLOSEST - time.jd), alt = near && Math.round((Math.hypot(...near.slice(0, 3)) - 6378) / 100) * 100;
+    const html = `<b>${date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })}</b>${near ? ` · ${date.toISOString().slice(11, 16)} UTC<br>Height above Earth: <b>${alt.toLocaleString('en-US')} km</b><br>${time.jd < CLOSEST - .01 ? 'Coming closer' : time.jd > CLOSEST + .01 ? 'Moving away' : 'Closest point'}` : `<br>${days} days to the closest point`}`;
+    if (ui.read.innerHTML !== html) ui.read.innerHTML = html;
+    const label = tripOn ? 'Pause' : 'Play'; if (ui.play.textContent !== label) ui.play.textContent = label;
+    ui.bar.value = tripT;
+  }
+  const side = V();
+  function aimTrip(dt) { // where the camera should be: the whole inner system first, then beside Earth
+    const E = bodies.earth, Sun = bodies.sun.group.position, wide = apparent();
+    tripMix = Math.max(0, Math.min(1, tripMix + (tripT >= CRUISE ? dt : -dt) / 2));
+    const m = tripMix * tripMix * (3 - 2 * tripMix);
+    trip.pos.lerpVectors(Sun, E.group.position, m);
+    world.mapHelio([1.25, 0, 0], p);
+    const farRange = p.length() * 2.6, nearRange = E.r * 25;
+    const a0 = hermite(NEAR, CLOSEST - .3), a1 = hermite(NEAR, CLOSEST + .3);
+    side.fromArray(ecl(a0)).cross(b.fromArray(ecl(a1))).normalize(); if (side.y < 0) side.negate();
+    side.multiplyScalar(.85).addScaledVector(b.copy(E.pos).normalize(), -.55).normalize();
+    want.set(0, 1, .55).normalize().lerp(side, m).normalize().applyAxisAngle(up, -turn.x);
+    return Math.exp(Math.log(farRange) * (1 - m) + Math.log(nearRange) * m) * zoom * wide;
+  }
+  function dressTrip(active, w, h) { // ring and names around Earth during the pass
+    const E = bodies.earth, on = active && focus === trip && view.holding, close = on && tripMix > .5;
+    ringLine.visible = close;
+    if (close) {
+      n.copy(E.pole).normalize(); a.set(1, 0, 0).addScaledVector(n, -n.x).normalize(); b.crossVectors(n, a);
+      const arr = ringLine.geometry.attributes.position, R = E.r * 6.61;
+      for (let k = 0; k <= 128; k++) { const t = k / 128 * 6.283185; p.copy(E.group.position).addScaledVector(a, R * Math.cos(t)).addScaledVector(b, R * Math.sin(t)).toArray(arr.array, k * 3); }
+      arr.needsUpdate = true;
+    }
+    const put = (el2, point, show) => { p.copy(point).project(camera); const ok = show && p.z < 1 && Math.abs(p.x) < 1 && Math.abs(p.y) < 1; el2.style.display = ok ? '' : 'none';
+      if (ok) el2.style.transform = `translate(${((p.x + 1) * w / 2).toFixed(1)}px,${((1 - p.y) * h / 2).toFixed(1)}px) translate(-50%,40%)`; };
+    put(earthTag, E.group.position, on);
+    if (close) put(ringTag, b.multiplyScalar(-E.r * 6.61).add(E.group.position), true); else ringTag.style.display = 'none';
+  }
+  const tripButton = document.createElement('button'); tripButton.type = 'button'; tripButton.className = 'x-tool x-extra x-trip'; tripButton.textContent = '☄ Apophis 2029';
+  tripButton.onclick = startTrip; root.querySelector('.x-tools').prepend(tripButton);
+
   // ---------- per frame ----------
   const a = V(), b = V(), n = V(), p = V(), l2 = V(), sunward = V(), e1 = V(), e2 = V(), want = V(), look = V(), d0 = V(), d1 = V(), yaw = new T.Quaternion(), up = V().set(0, 1, 0), q0 = new T.Quaternion(), q1 = new T.Quaternion();
   const apparent = () => { const s = camera.aspect < 1 ? 1 / Math.max(camera.aspect, .5) : 1; return s; };
@@ -218,19 +287,22 @@ export function addOrbits(root, T, app, missions) {
   function trace(it, at, count) { const arr_ = it.line; if (!arr_.visible && !SATS[it.name] && !it.v) return; const arr = it.line.geometry.attributes.position; for (let k = 0; k <= count; k++) at(k / count).toArray(arr.array, k * 3); arr.needsUpdate = true; }
 
   function frame(dt, still) {
+    const range_ = focus === trip && focus ? aimTrip(dt) : 0;
     const k0 = blend; blend = still ? (dir > 0 ? 1 : 0) : Math.max(0, Math.min(1, blend + dir * dt / 1.6));
     if (!blend && dir < 0) { focus = null; unload(); return false; }
     if (!focus) return false;
     const E = bodies.earth, s = blend * blend * (3 - 2 * blend), wide = apparent();
     // where the close-up camera wants to be: an offset from the selected object
     look.copy(focus.pos);
-    if (focus.body) {
+    if (focus.journey) {} // aimTrip has set the direction
+    else if (focus.body) {
       const body = bodies[focus.body];
       want.copy(focus.pos).sub(body.group.position).normalize();
     } else if (focus.c) want.copy(focus.pos).sub(E.group.position).normalize();
     else want.copy(focus.pos).sub(bodies.sun.group.position).normalize().addScaledVector(up, .9).normalize();
     let range;
-    if (focus.body) {
+    if (focus.journey) range = range_;
+    else if (focus.body) {
       a.crossVectors(up, want).normalize(); if (focus.file) want.applyAxisAngle(a, .85).applyAxisAngle(up, .25);
       want.applyAxisAngle(up, focus.file ? 0 : -turn.x).applyAxisAngle(a, -turn.y * (focus.file ? .4 : 1)); range = bodies[focus.body].r * (focus.file ? .32 : 1.3) * zoom * wide;
     } else if (focus.c) {
@@ -255,6 +327,7 @@ export function addOrbits(root, T, app, missions) {
 
   // called by the explorer every frame, after its camera is set and before drawing
   app.hook((dt, still) => {
+    stepTrip(dt);
     place(performance.now() / 1000);
     const active = frame(dt, still);
     const canvas = app.renderer.domElement, w = canvas.clientWidth, h = canvas.clientHeight;
@@ -267,8 +340,9 @@ export function addOrbits(root, T, app, missions) {
         const body = bodies[it.body];
         show &&= body.group.visible && camera.position.distanceTo(body.group.position) < body.r * 14 && a.copy(it.pos).sub(body.group.position).dot(b.copy(camera.position).sub(it.pos)) > 0; // not on the far side
       }
-      const mine = active && focus === it;
-      if (it.line) it.line.visible = mine || (SATS[it.name] ? showPaths && picked.has(it.name) : it.on && it.path && (!it.c || show));
+      const mine = active && focus === it, onTrip = active && focus === trip && view.holding;
+      if (onTrip) show = it.name === 'Apophis';
+      if (it.line) it.line.visible = onTrip ? it.name === 'Apophis' && tripMix < .5 : mine || (SATS[it.name] ? showPaths && picked.has(it.name) : it.on && it.path && (!it.c || show));
       if (it.arrow) it.arrow.visible = it.line.visible && !view.holding;
       const model = it.c || it.file ? (show || mine ? far(it) : it.model) : null;
       if (model) {
@@ -290,10 +364,11 @@ export function addOrbits(root, T, app, missions) {
       it.mark.visible = show && !model && it.name !== '3I/ATLAS';
       it.mark.position.copy(it.pos); it.mark.scale.setScalar(camera.position.distanceTo(it.pos) * (it.body ? .006 : .004));
       p.copy(it.pos).project(camera);
-      const vis = show && !(view.holding && (it !== focus || it.c || it.model)) && p.z < 1 && Math.abs(p.x) < 1 && Math.abs(p.y) < 1;
+      const vis = show && !(view.holding && (onTrip ? false : it !== focus || it.c || it.model)) && p.z < 1 && Math.abs(p.x) < 1 && Math.abs(p.y) < 1;
       it.label.style.display = vis ? '' : 'none';
       if (vis) it.label.style.transform = `translate(${((p.x + 1) * w / 2).toFixed(1)}px,${((1 - p.y) * h / 2).toFixed(1)}px) translate(-50%,-140%)`;
     }
+    dressTrip(active, w, h);
     group.updateMatrixWorld(true);
     return active;
   });
