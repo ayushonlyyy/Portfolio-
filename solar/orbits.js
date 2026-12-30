@@ -23,7 +23,7 @@ const SITES = [['Apollo 11', 'moon', .674, 23.473, 'apollo11.jpg', 'NASA · 20 J
   ['Perseverance', 'mars', 18.44, 77.45, 'perseverance.png', 'NASA · 18 February 2021 · Jezero crater. Studies rocks for signs of ancient life.']];
 const FLYBY = 2462240; // JD of 13 April 2029
 // name, q (AU), e, i, node, peri, perihelion time (JD), colour, path from/to (JD), note
-const VISITORS = [['Apophis', .92238 * (1 - .19115), .19115, 3.34, 203.904, 126.672, 2460719.353, '#ff5d5d', 2460719, 2461043, 'Passes about 32,000 km above Earth on 13 April 2029 and will not hit.<br><small>Positions from JPL Horizons (solution 220).</small>'],
+const VISITORS = [['Apophis', .92238 * (1 - .19115), .19115, 3.34, 203.904, 126.672, 2460719.353, '#ff5d5d', 2460719, 2461043, 'Passes about 32,000 km above Earth on 13 April 2029 and will not hit.<br><small>Positions from JPL Horizons (solution 220). The model’s surface colour is assumed, and it is drawn far larger than life.</small>'],
   ['3I/ATLAS', 1.351998619, 6.123467, 175.240312, 323.025178, 128.796943, 2460977.941796, '#8fffe0', 2460700, 2461900, 'Interstellar comet, closest to the Sun on 29 October 2025 (1.36 AU). It is leaving the Solar System.<br><small>Elements: JPL solution 55, epoch 27 October 2026. Outgassing forces are ignored, so the position drifts from the real one.</small>']];
 // position in scene axes (x, ecliptic north, -y), AU
 export function helio([name, q, e, i, node, peri, tp], jd) {
@@ -109,7 +109,7 @@ export function addOrbits(root, T, app, missions) {
     items.push(it);
   });
   VISITORS.forEach(v => {
-    const it = { name: v[0], v, on: true, path: false, pos: V(), line: line(v[7], 257), mark: dot(v[7]), mode: null };
+    const it = { file: v[0] === 'Apophis' ? 'apophis.glb' : null, phase: 0, name: v[0], v, on: true, path: false, pos: V(), line: line(v[7], 257), mark: dot(v[7]), mode: null };
     it.pick = () => open(it, `<b>${v[0]}</b><br>${v[10]}`);
     it.label = tag(v[0], v[7], it.pick);
     items.push(it);
@@ -137,6 +137,8 @@ export function addOrbits(root, T, app, missions) {
     it.model = null;
     queue = queue.then(async () => {
       const model = await missions.load(it.file || MISSIONS[it.name].file), wrap = new T.Group();
+      // the Apophis file is shape only (no material), so it gets a plain stony surface
+      if (it.file === 'apophis.glb') model.traverse(o => { if (o.isMesh) { o.material.dispose(); o.material = new T.MeshStandardMaterial({ color: 0x9a8b7a, roughness: .95, metalness: 0 }); } });
       const bx = fitBox(T, model), size = bx.getSize(V()), fit = 1 / Math.max(size.x, size.y, size.z);
       const mid = bx.getCenter(V()); if (it.body) mid.y = bx.min.y; // landers stand on their base
       model.scale.multiplyScalar(fit); model.position.sub(mid.multiplyScalar(fit)); wrap.add(model);
@@ -234,7 +236,8 @@ export function addOrbits(root, T, app, missions) {
     } else if (focus.c) {
       range = E.r * .2 * zoom * wide;
       holder.position.copy(focus.pos); holder.scale.setScalar(E.r * .09); holder.rotation.set(turn.y + .25, turn.x - .6, 0); light.position.copy(focus.pos);
-    } else range = Math.max(bodies.sun.r * 8, focus.pos.distanceTo(bodies.sun.group.position) * 1.1) * zoom * wide;
+    } else if (focus.file) range = E.r * .6 * zoom * wide; // close enough to see the rock
+    else range = Math.max(bodies.sun.r * 8, focus.pos.distanceTo(bodies.sun.group.position) * 1.1) * zoom * wide;
 
     const r0 = camera.position.length(); d0.copy(camera.position).divideScalar(r0); d1.copy(want);
     q0.identity(); q1.setFromUnitVectors(d0, d1); q0.slerp(q1, s);
@@ -272,6 +275,7 @@ export function addOrbits(root, T, app, missions) {
         model.visible = (show || mine) && !(mine && holder.visible);
         model.position.copy(it.pos); model.scale.setScalar(Math.min(camera.position.distanceTo(it.pos) * .05, bodies.earth.r * .09));
         model.rotation.set(.35, performance.now() / 6000 + it.phase, 0);
+        if (it.v) model.scale.setScalar(camera.position.distanceTo(it.pos) * (mine ? .3 : .025));
         if (it.body) { // upright on the ground, turning about the local vertical; not to scale
           const body = bodies[it.body];
           b.copy(it.pos).sub(body.group.position).normalize();
