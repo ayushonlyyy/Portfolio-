@@ -101,9 +101,10 @@ export function addOrbits(root, T, app, missions) {
     it.label = tag(name, colour, it.pick);
     items.push(it);
   });
+  const LANDERS = { 'Apollo 11': 'apollo-lm.glb', Perseverance: 'perseverance.glb' };
   SITES.forEach(([name, body, lat, lon, photo, note]) => {
-    const it = { name, body, photo, on: true, pos: V(), mark: dot('#ffcc33'), local: new T.Vector3(Math.cos(lat * D) * Math.cos(lon * D), Math.sin(lat * D), -Math.cos(lat * D) * Math.sin(lon * D)) };
-    it.pick = () => open(it, `<b>${name}</b><br>${note}<br>${Math.abs(lat)}° ${lat < 0 ? 'S' : 'N'}, ${lon}° E<br><small>Marker placed from published coordinates on a global map, so expect some offset. Time is paused and the study light is on so the site can be seen.</small>`);
+    const it = { file: LANDERS[name], phase: 0, name, body, photo, on: true, pos: V(), mark: dot('#ffcc33'), local: new T.Vector3(Math.cos(lat * D) * Math.cos(lon * D), Math.sin(lat * D), -Math.cos(lat * D) * Math.sin(lon * D)) };
+    it.pick = () => open(it, `<b>${name}</b><br>${note}<br>${Math.abs(lat)}° ${lat < 0 ? 'S' : 'N'}, ${lon}° E<br><small>Placed from published coordinates on a global map, so expect some offset. Any 3D model is far larger than life. Time is paused and the study light is on so the site can be seen.</small>`);
     it.label = tag(name, '#ffcc33', it.pick);
     items.push(it);
   });
@@ -135,9 +136,10 @@ export function addOrbits(root, T, app, missions) {
     if (it.model !== undefined) return it.model;
     it.model = null;
     queue = queue.then(async () => {
-      const model = await missions.load(MISSIONS[it.name].file), wrap = new T.Group();
+      const model = await missions.load(it.file || MISSIONS[it.name].file), wrap = new T.Group();
       const bx = fitBox(T, model), size = bx.getSize(V()), fit = 1 / Math.max(size.x, size.y, size.z);
-      model.scale.multiplyScalar(fit); model.position.sub(bx.getCenter(V()).multiplyScalar(fit)); wrap.add(model);
+      const mid = bx.getCenter(V()); if (it.body) mid.y = bx.min.y; // landers stand on their base
+      model.scale.multiplyScalar(fit); model.position.sub(mid.multiplyScalar(fit)); wrap.add(model);
       if (app.signal.aborted) return dispose(wrap);
       wrap.visible = false; group.add(wrap); it.model = wrap; light.visible = true;
     }).catch(e => console.error(it.name, e));
@@ -227,7 +229,8 @@ export function addOrbits(root, T, app, missions) {
     else want.copy(focus.pos).sub(bodies.sun.group.position).normalize().addScaledVector(up, .9).normalize();
     let range;
     if (focus.body) {
-      a.crossVectors(up, want).normalize(); want.applyAxisAngle(up, -turn.x).applyAxisAngle(a, -turn.y); range = bodies[focus.body].r * 1.3 * zoom * wide;
+      a.crossVectors(up, want).normalize(); if (focus.file) want.applyAxisAngle(a, .85).applyAxisAngle(up, .25);
+      want.applyAxisAngle(up, focus.file ? 0 : -turn.x).applyAxisAngle(a, -turn.y * (focus.file ? .4 : 1)); range = bodies[focus.body].r * (focus.file ? .32 : 1.3) * zoom * wide;
     } else if (focus.c) {
       range = E.r * .2 * zoom * wide;
       holder.position.copy(focus.pos); holder.scale.setScalar(E.r * .09); holder.rotation.set(turn.y + .25, turn.x - .6, 0); light.position.copy(focus.pos);
@@ -264,11 +267,17 @@ export function addOrbits(root, T, app, missions) {
       const mine = active && focus === it;
       if (it.line) it.line.visible = mine || (SATS[it.name] ? showPaths && picked.has(it.name) : it.on && it.path && (!it.c || show));
       if (it.arrow) it.arrow.visible = it.line.visible && !view.holding;
-      const model = it.c ? (show || mine ? far(it) : it.model) : null;
+      const model = it.c || it.file ? (show || mine ? far(it) : it.model) : null;
       if (model) {
         model.visible = (show || mine) && !(mine && holder.visible);
         model.position.copy(it.pos); model.scale.setScalar(Math.min(camera.position.distanceTo(it.pos) * .05, bodies.earth.r * .09));
         model.rotation.set(.35, performance.now() / 6000 + it.phase, 0);
+        if (it.body) { // upright on the ground, turning about the local vertical; not to scale
+          const body = bodies[it.body];
+          b.copy(it.pos).sub(body.group.position).normalize();
+          model.scale.setScalar(Math.min(camera.position.distanceTo(it.pos) * (mine ? .25 : .09), body.r * .09));
+          model.quaternion.setFromUnitVectors(up, b).multiply(yaw.setFromAxisAngle(up, performance.now() / 6000 + (mine ? turn.x : 0)));
+        }
       }
       if (it.name === '3I/ATLAS') {
         comet.visible = show; comet.position.copy(it.pos); comet.scale.setScalar(camera.position.distanceTo(it.pos) * .03);
@@ -277,7 +286,7 @@ export function addOrbits(root, T, app, missions) {
       it.mark.visible = show && !model && it.name !== '3I/ATLAS';
       it.mark.position.copy(it.pos); it.mark.scale.setScalar(camera.position.distanceTo(it.pos) * (it.body ? .006 : .004));
       p.copy(it.pos).project(camera);
-      const vis = show && !(view.holding && (it !== focus || it.c)) && p.z < 1 && Math.abs(p.x) < 1 && Math.abs(p.y) < 1;
+      const vis = show && !(view.holding && (it !== focus || it.c || it.model)) && p.z < 1 && Math.abs(p.x) < 1 && Math.abs(p.y) < 1;
       it.label.style.display = vis ? '' : 'none';
       if (vis) it.label.style.transform = `translate(${((p.x + 1) * w / 2).toFixed(1)}px,${((1 - p.y) * h / 2).toFixed(1)}px) translate(-50%,-140%)`;
     }

@@ -14,6 +14,8 @@ const ITEMS = [
 // every file the panel needs: name, path, type
 const ASSETS = [
   ...Object.entries(MISSIONS).map(([name, m]) => [name + ' model', 'assets/models/' + m.file, '3D model (GLB)']),
+  ['Apollo Lunar Module model', 'assets/models/apollo-lm.glb', '3D model (GLB)'],
+  ['Perseverance rover model', 'assets/models/perseverance.glb', '3D model (GLB)'],
   ['Apollo 11 photo', 'assets/missions/apollo11.jpg', 'Photograph (JPEG)'],
   ['Chandrayaan-3 photo', 'assets/missions/chandrayaan3.jpg', 'Photograph (JPEG)'],
   ['Perseverance photo', 'assets/missions/perseverance.png', 'Photograph (PNG)'],
