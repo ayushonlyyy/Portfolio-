@@ -8,7 +8,7 @@
 /img/*
   Cache-Control: public, max-age=86400
 # code is checked with the server on every visit, so updates show at once
-/solar/*
+/sim.css
   Cache-Control: no-cache
 /solar.js
   Cache-Control: no-cache

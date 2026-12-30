@@ -1,1 +1,0 @@
-sun_helioseismic_sonification.ogg
