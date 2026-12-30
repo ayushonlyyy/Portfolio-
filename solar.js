@@ -1,6 +1,6 @@
 // The Solar System lives on its own site. This card opens it through a doorway screen, and keeps
 // the asteroid impact simulation here.
-const SOLAR_URL = 'https://example.com/'; // TODO: replace with the Solar System site's address
+const SOLAR_URL = 'https://solar-system-explorer.cosmoraxproject.workers.dev/';
 const stage = document.getElementById('solar-stage');
 
 if (stage) {
