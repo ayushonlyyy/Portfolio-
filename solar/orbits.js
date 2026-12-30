@@ -162,7 +162,7 @@ export function addOrbits(root, T, app, missions) {
   let tripT = 0, tripOn = true, tripMix = 0, from = 0, home = null, ui = null;
   const ringLine = line('#7fd8ff', 129); ringLine.visible = false;
   const earthTag = tag('Earth', '#7fb8ff', () => {}), ringTag = tag('Satellite ring, 36,000 km up', '#7fd8ff', () => {});
-  const endTrip = () => { if (home !== null) time.jd = home; home = null; ringLine.visible = false; earthTag.style.display = ringTag.style.display = 'none'; };
+  const endTrip = () => { hideHalley(); if (home !== null) time.jd = home; home = null; ringLine.visible = false; earthTag.style.display = ringTag.style.display = 'none'; };
   function startTrip() {
     menu.style.display = tm.style.display = 'none';
     unload(); endTrip(); home = time.jd; from = Math.min(Math.max(time.jd, 2461406), CLOSEST - 30);
@@ -224,6 +224,90 @@ export function addOrbits(root, T, app, missions) {
   }
   const tripButton = document.createElement('button'); tripButton.type = 'button'; tripButton.className = 'x-tool x-extra x-trip'; tripButton.textContent = '☄ Apophis 2029';
   tripButton.onclick = startTrip; root.querySelector('.x-tools').prepend(tripButton);
+
+  // ---------- Halley's Comet: its 1986 pass, with both tails ----------
+  const TP = 2446470.5, HALLEY = ['Halley', .586, .967, 162.26, 58.42, 111.33, TP], LOOP = 45;
+  const halley = { journey: true, name: 'halley', pos: V() };
+  let hT = 0, hOn = true, hui = null;
+  const nucleus = (() => { // shape built from the measured size (about 16 × 8 × 8 km), not a scan
+    const g = new T.IcosahedronGeometry(1, 24), at = g.attributes.position, v = V();
+    for (let k = 0; k < at.count; k++) { v.fromBufferAttribute(at, k);
+      const bump = 1 + .09 * Math.sin(v.x * 5 + v.y * 3) * Math.sin(v.z * 4 - v.y * 6) + .045 * Math.sin(v.x * 13 + 1) * Math.sin(v.y * 11) * Math.sin(v.z * 12) + .018 * Math.sin(v.x * 31) * Math.sin(v.y * 29 + 2) * Math.sin(v.z * 33);
+      const waist = 1 - .2 * Math.exp(-((v.x - .15) ** 2) * 14), egg = 1 + .14 * v.x;
+      at.setXYZ(k, v.x * bump, v.y * .5 * bump * waist * egg, v.z * .5 * bump * waist * egg); }
+    g.computeVertexNormals();
+    // rocky surface lit from the Sun's side: craters and grain are drawn by the shader
+    const rock = new T.ShaderMaterial({ uniforms: { sun: { value: V().set(1, 0, 0) } },
+      vertexShader: `varying vec3 q; varying vec3 nw; void main() { q = position; nw = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `uniform vec3 sun; varying vec3 q; varying vec3 nw;
+        float h(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+        float nz(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(mix(h(i), h(i + vec3(1,0,0)), f.x), mix(h(i + vec3(0,1,0)), h(i + vec3(1,1,0)), f.x), f.y), mix(mix(h(i + vec3(0,0,1)), h(i + vec3(1,0,1)), f.x), mix(h(i + vec3(0,1,1)), h(i + vec3(1,1,1)), f.x), f.y), f.z); }
+        float rough(vec3 p) { return nz(p * 7.0) * .5 + nz(p * 17.0) * .3 + nz(p * 41.0) * .2; }
+        void main() { float e = .03, c = rough(q);
+          vec3 slope = vec3(rough(q + vec3(e,0,0)) - c, rough(q + vec3(0,e,0)) - c, rough(q + vec3(0,0,e)) - c) / e;
+          vec3 n = normalize(nw - .16 * (slope - nw * dot(slope, nw)));
+          float lit = .16 + max(dot(n, sun), 0.0) * 1.15;
+          gl_FragColor = vec4(vec3(.42, .38, .34) * (.55 + c * .9) * lit, 1.0); }` });
+    const m = new T.Mesh(g, rock); m.visible = false; group.add(m); return m;
+  })();
+  const trail = (count, size) => { const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(count * 3), 3)); g.setAttribute('color', new T.BufferAttribute(new Float32Array(count * 3), 3));
+    const pts = new T.Points(g, new T.PointsMaterial({ size: size * Math.min(devicePixelRatio, 2), sizeAttenuation: false, map: glow, vertexColors: true, transparent: true, depthWrite: false, blending: T.AdditiveBlending }));
+    pts.frustumCulled = false; pts.visible = false; group.add(pts); return pts; };
+  const dust = trail(900, 13), ion = trail(400, 8), coma = soft(); coma.visible = false; group.add(coma);
+  const hPath = line('#ffe3b0', 201); hPath.visible = false; const hTag = tag('Halley’s Comet', '#ffe3b0', () => {});
+  const noise = k => { const s = Math.sin(k * 127.1) * 43758.5453; return s - Math.floor(s) - .5; };
+  const hideHalley = () => { nucleus.visible = dust.visible = ion.visible = coma.visible = hPath.visible = false; hTag.style.display = 'none'; };
+  function startHalley() {
+    menu.style.display = tm.style.display = 'none';
+    unload(); endTrip(); home = time.jd; time.jd = TP - 60; hT = 0; hOn = true;
+    focus = halley; dir = 1; turn = { x: 0, y: 0 }; zoom = 1; token++;
+    view.holding = true; view.body = null; app.enter(view); light.visible = true;
+    panel.style.display = 'block'; panel.scrollTop = 0;
+    panel.innerHTML = `<button type="button" data-back style="${css};float:right;margin:0 0 6px 8px">Exit</button><b>Halley’s Comet: the 1986 visit</b><div data-read style="margin:4px 0;font-size:15px"></div>
+      <button type="button" data-play style="${css}">Pause</button> <button type="button" data-near style="${css}">See the nucleus</button>
+      <p>Seen about every 76 years. The next visit is in 2061. Blue: gas tail, pushed straight away from the Sun. Golden: dust tail, curving behind.</p>
+      <small>Orbit uses rounded published values, so positions are approximate. The nucleus shape is modelled from its measured size (about 16 × 8 × 8 km), not scanned. Sizes and tails are not to scale.</small>`;
+    hui = { read: panel.querySelector('[data-read]'), play: panel.querySelector('[data-play]') };
+    panel.querySelector('[data-back]').onclick = () => app.leave();
+    hui.play.onclick = () => { hOn = !hOn; };
+    panel.querySelector('[data-near]').onclick = e => { zoom = zoom > .5 ? .12 : 1; e.target.textContent = zoom > .5 ? 'See the nucleus' : 'See the tails'; };
+  }
+  function stepHalley(dt) {
+    if (focus !== halley || !view.holding) return;
+    if (hOn) hT = (hT + dt) % LOOP;
+    time.jd = TP - 60 + 130 * hT / LOOP;
+    const date = new Date((time.jd - 2440587.5) * 864e5), h = helio(HALLEY, time.jd), days = Math.round(time.jd - TP);
+    const html = `<b>${date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })}</b><br>${Math.round(Math.hypot(...h) * 149.6)} million km from the Sun · ${days < 0 ? -days + ' days before' : days + ' days after'} its closest point`;
+    if (hui.read.innerHTML !== html) hui.read.innerHTML = html;
+    const label = hOn ? 'Pause' : 'Play'; if (hui.play.textContent !== label) hui.play.textContent = label;
+  }
+  function aimHalley() {
+    world.mapHelio(helio(HALLEY, time.jd), halley.pos).add(bodies.sun.group.position);
+    want.set(0, 1, .7).normalize().applyAxisAngle(up, -turn.x);
+    return world.mapHelio([.9, 0, 0], p).length() * 1.7 * zoom * apparent();
+  }
+  function drawHalley(active, w, h, now) {
+    if (!(active && focus === halley && view.holding)) return hideHalley();
+    const Sun = bodies.sun.group.position, C = halley.pos, AU_ = world.mapHelio([1, 0, 0], p).length();
+    const away = a.copy(C).sub(Sun).normalize(), across = b.crossVectors(away, up).normalize(), over = n.crossVectors(across, away);
+    const near = camera.position.distanceTo(C);
+    nucleus.visible = true; nucleus.position.copy(C); nucleus.scale.setScalar(Math.min(near * .06, AU_ * .045)); nucleus.rotation.set(.3, now * .35, .2); nucleus.material.uniforms.sun.value.copy(Sun).sub(C).normalize().lerp(b.copy(camera.position).sub(C).normalize(), .45).normalize();
+    coma.visible = zoom > .5; coma.position.copy(C); coma.scale.setScalar(near * .09); coma.material.opacity = .75;
+    dust.visible = ion.visible = hPath.visible = true;
+    const fill = (pts, count, place_) => { const at = pts.geometry.attributes.position.array, col = pts.geometry.attributes.color.array;
+      for (let k = 0; k < count; k++) { const s = (k / count + now * .06) % 1, fade = (1 - s) ** 1.6 * Math.min(1, s * 12), tint = place_(k, s, p); p.toArray(at, k * 3); col[k * 3] = tint[0] * fade; col[k * 3 + 1] = tint[1] * fade; col[k * 3 + 2] = tint[2] * fade; }
+      pts.geometry.attributes.position.needsUpdate = pts.geometry.attributes.color.needsUpdate = true; };
+    fill(ion, 400, (k, s, out) => { const spread = s * AU_ * .045; out.copy(C).addScaledVector(away, s * AU_ * .85).addScaledVector(across, noise(k) * spread).addScaledVector(over, noise(k + 977) * spread); return [.22, .45, .9]; });
+    // dust drifts behind along the path it came from, fanning outwards
+    const past = []; for (let k = 0; k <= 12; k++) past.push(world.mapHelio(helio(HALLEY, time.jd - k * 1.6), V()).add(Sun));
+    fill(dust, 900, (k, s, out) => { const f = s * 12, j = Math.min(11, f | 0), spread = s * AU_ * .2; out.lerpVectors(past[j], past[j + 1], f - j).addScaledVector(away, s * s * AU_ * .5 + s * AU_ * .12).addScaledVector(across, noise(k + 31) * spread).addScaledVector(over, noise(k + 613) * spread * .5); return [.6, .46, .25]; });
+    const arr = hPath.geometry.attributes.position.array; for (let k = 0; k <= 200; k++) world.mapHelio(helio(HALLEY, TP - 200 + k * 2), p).add(Sun).toArray(arr, k * 3); hPath.geometry.attributes.position.needsUpdate = true;
+    p.copy(C).project(camera); hTag.style.display = p.z < 1 && Math.abs(p.x) < 1 && Math.abs(p.y) < 1 ? '' : 'none';
+    hTag.style.transform = `translate(${((p.x + 1) * w / 2).toFixed(1)}px,${((1 - p.y) * h / 2).toFixed(1)}px) translate(-50%,70%)`;
+  }
+  const halleyButton = document.createElement('button'); halleyButton.type = 'button'; halleyButton.className = 'x-tool x-extra x-trip'; halleyButton.textContent = '☄ Halley';
+  halleyButton.onclick = startHalley; tripButton.after(halleyButton);
 
   // ---------- per frame ----------
   const a = V(), b = V(), n = V(), p = V(), l2 = V(), sunward = V(), e1 = V(), e2 = V(), want = V(), look = V(), d0 = V(), d1 = V(), yaw = new T.Quaternion(), up = V().set(0, 1, 0), q0 = new T.Quaternion(), q1 = new T.Quaternion();
@@ -287,7 +371,7 @@ export function addOrbits(root, T, app, missions) {
   function trace(it, at, count) { const arr_ = it.line; if (!arr_.visible && !SATS[it.name] && !it.v) return; const arr = it.line.geometry.attributes.position; for (let k = 0; k <= count; k++) at(k / count).toArray(arr.array, k * 3); arr.needsUpdate = true; }
 
   function frame(dt, still) {
-    const range_ = focus === trip && focus ? aimTrip(dt) : 0;
+    const range_ = focus === trip ? aimTrip(dt) : focus === halley ? aimHalley() : 0;
     const k0 = blend; blend = still ? (dir > 0 ? 1 : 0) : Math.max(0, Math.min(1, blend + dir * dt / 1.6));
     if (!blend && dir < 0) { focus = null; unload(); return false; }
     if (!focus) return false;
@@ -327,7 +411,7 @@ export function addOrbits(root, T, app, missions) {
 
   // called by the explorer every frame, after its camera is set and before drawing
   app.hook((dt, still) => {
-    stepTrip(dt);
+    stepTrip(dt); stepHalley(dt);
     place(performance.now() / 1000);
     const active = frame(dt, still);
     const canvas = app.renderer.domElement, w = canvas.clientWidth, h = canvas.clientHeight;
@@ -341,15 +425,17 @@ export function addOrbits(root, T, app, missions) {
         show &&= body.group.visible && camera.position.distanceTo(body.group.position) < body.r * 14 && a.copy(it.pos).sub(body.group.position).dot(b.copy(camera.position).sub(it.pos)) > 0; // not on the far side
       }
       const mine = active && focus === it, onTrip = active && focus === trip && view.holding;
+      const onHalley = active && focus === halley && view.holding;
       if (onTrip) show = it.name === 'Apophis';
-      if (it.line) it.line.visible = onTrip ? it.name === 'Apophis' && tripMix < .5 : mine || (SATS[it.name] ? showPaths && picked.has(it.name) : it.on && it.path && (!it.c || show));
+      if (onHalley) show = false;
+      if (it.line) it.line.visible = onHalley ? false : onTrip ? it.name === 'Apophis' && tripMix < .5 : mine || (SATS[it.name] ? showPaths && picked.has(it.name) : it.on && it.path && (!it.c || show));
       if (it.arrow) it.arrow.visible = it.line.visible && !view.holding;
       const model = it.c || it.file ? (show || mine ? far(it) : it.model) : null;
       if (model) {
         model.visible = (show || mine) && !(mine && holder.visible);
         model.position.copy(it.pos); model.scale.setScalar(Math.min(camera.position.distanceTo(it.pos) * .05, bodies.earth.r * .09));
         model.rotation.set(.35, performance.now() / 6000 + it.phase, 0);
-        if (it.v) model.scale.setScalar(camera.position.distanceTo(it.pos) * (mine ? .3 : .025));
+        if (it.v) model.scale.setScalar(camera.position.distanceTo(it.pos) * (mine ? .14 : .013));
         if (it.body) { // upright on the ground, turning about the local vertical; not to scale
           const body = bodies[it.body];
           b.copy(it.pos).sub(body.group.position).normalize();
@@ -369,6 +455,7 @@ export function addOrbits(root, T, app, missions) {
       if (vis) it.label.style.transform = `translate(${((p.x + 1) * w / 2).toFixed(1)}px,${((1 - p.y) * h / 2).toFixed(1)}px) translate(-50%,-140%)`;
     }
     dressTrip(active, w, h);
+    drawHalley(active, w, h, performance.now() / 1000);
     group.updateMatrixWorld(true);
     return active;
   });
