@@ -75,7 +75,7 @@ main>section{max-width:none;margin-inline:0}
 .bi{display:flex;flex-wrap:wrap;justify-content:center;align-items:baseline;gap:8px 16px;max-width:760px;margin:32px auto 0;padding-top:24px;border-top:1px solid #8fa3bb40;text-align:center;color:var(--vellum)}
 .bi b{font:400 clamp(24px,3vw,38px) 'Bodoni Moda',serif}.bi .au{color:var(--steel)}
 #music .mx{display:grid;grid-template-columns:1.4fr 1fr;gap:5vw;align-items:center}
-#music .deck svg{filter:sepia(1) saturate(.7)}
+
 .np2{border-top:1px solid var(--brass);border-bottom:1px solid #8fa3bb40;padding:24px 0;color:var(--vellum)}
 .np2 .row{display:flex;gap:16px;align-items:center}.np2 img{width:88px;height:88px;object-fit:cover}
 .np2 small{display:block;color:var(--brass);font-size:12px}.np2 h3{margin:6px 0;font-size:clamp(24px,2.6vw,36px)}.np2 p{margin:0;color:var(--steel)}

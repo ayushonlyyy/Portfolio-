@@ -1,5 +1,5 @@
 // Procedural Earth horizon (original shader, no image asset) + mobile menu
-const hz=document.getElementById('top'),c=document.getElementById('sky'),g=c.getContext('webgl');
+const hz=document.getElementById('top'),c=document.getElementById('sky'),g=null;
 const b=document.getElementById('menu'),set=o=>{document.body.classList.toggle('menu',o);b.setAttribute('aria-expanded',o)};
 b.onclick=()=>set(!document.body.classList.contains('menu'));
 addEventListener('click',e=>e.target.closest('#dots a')&&set(false));addEventListener('keydown',e=>e.key==='Escape'&&set(false));
