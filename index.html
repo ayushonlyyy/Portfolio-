@@ -7,7 +7,7 @@
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"Person","name":"Ayush Raj Sinha","jobTitle":"Independent Researcher","sameAs":["https://youtube.com/@ayushonlyy","https://github.com/ayushonlyy","https://www.linkedin.com/in/ayush-raj-sinha-5493b9443","https://x.com/ayushonlyy","https://www.instagram.com/ayushxcinema","https://orcid.org/0009-0002-3876-6776"]}</script>
 <link rel="icon" href="assets/logo.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&family=Rubik+Puddles&family=Caveat:wght@600&display=swap" rel="stylesheet">
+
 <style>
 :root{--bg:#07090d;--ink:#0b1220;--cy:#22d3ee;--paper:#f3ecdd;--mut:#94a3b8;--tear:polygon(0 0,100% 0,100% 94%,97% 97%,93% 94%,89% 98%,85% 95%,80% 98%,76% 94%,71% 97%,66% 95%,61% 98%,56% 94%,51% 97%,46% 95%,41% 98%,36% 94%,31% 97%,26% 95%,21% 98%,16% 94%,11% 97%,6% 95%,3% 98%,0 94%)}
 *{box-sizing:border-box;margin:0}html{scroll-behavior:smooth}
@@ -94,7 +94,7 @@ body.lock{overflow:hidden}
 html{-webkit-tap-highlight-color:transparent;scroll-behavior:auto}
 *{-webkit-user-select:auto;user-select:auto;-webkit-touch-callout:default}
 img{-webkit-user-drag:none;user-drag:none;pointer-events:auto}
-::selection{background:transparent}
+
 @media print{body{display:none}}
 .pinw{position:relative}.pinw>.hz,.pinw>#path{position:sticky;top:0}
 .js .rv{opacity:0;transform:translateY(40px);transition:opacity .8s,transform .8s}.js .rv.in{opacity:1;transform:none}
@@ -292,7 +292,7 @@ section,.mqw,footer{position:relative;z-index:1}
 .words{color:#bcb7b0!important}.words li.on{color:#ff785d!important;text-decoration-color:#ff785d!important}
 .tp{color:#f0e9dc!important}.tp b{color:#f0e9dc!important}.tp span{background:#ff5638!important;color:#111116!important}
 #mq{background:#eae2d4!important;color:#17161a!important;border-color:#ff5638!important}.mt i{color:#ff5638!important}
-.tag{color:#ff8067!important}.gt{color:#f0e9dc!important}
+.tag{color:#ff8067!important}
 .paper{background:#f0e9dc!important;color:#19171a!important;box-shadow:0 22px 60px #0004}.paper .tag{color:#c73d26!important}
 .st{background:#e9e1d4!important;color:#19171a!important}.st b{color:#e64d32!important}
 .card{background:#e9e1d4!important;color:#19171a!important}.card em{color:#c63b25!important}
@@ -562,7 +562,7 @@ var DG=['✦','✧','✺','○','✷','+'],dd=$('dd');dd.innerHTML=DG.concat(DG)
 if(matchMedia('(hover:hover)').matches){addEventListener('pointermove',function(e){var x=(e.clientX/innerWidth*2-1).toFixed(3),y=(e.clientY/innerHeight*2-1).toFixed(3);dd.style.setProperty('--mx',x);dd.style.setProperty('--my',y);hm.style.setProperty('--mx',x);hm.style.setProperty('--my',y)},{passive:true});
 Q('.card').forEach(function(c){c.addEventListener('pointermove',function(e){var r=c.getBoundingClientRect();c.style.setProperty('--ry',((e.clientX-r.left)/r.width-.5)*10+'deg');c.style.setProperty('--rx',(.5-(e.clientY-r.top)/r.height)*8+'deg')});c.addEventListener('pointerleave',function(){c.style.setProperty('--rx','0deg');c.style.setProperty('--ry','0deg')})})}
 /* side rail + progress */
-var RS=[['about','About'],['tpin','Journey'],['astro','Sky'],['iss','ISS'],['apod','NASA'],['work','Work'],['books','Books'],['music','Music'],['cinema','Cinema'],['yt','Live'],['play','Arcade'],['people','People'],['contact','Contact']],rl=$('rail');
+var RS=[['about','About'],['path','Journey'],['astro','Sky'],['iss','ISS'],['apod','NASA'],['work','Work'],['books','Books'],['music','Music'],['cinema','Cinema'],['yt','Live'],['play','Arcade'],['people','People'],['contact','Contact']],rl=$('rail');
 rl.innerHTML=RS.map(function(x){return'<a href="#'+x[0]+'" data-t="'+x[0]+'" aria-label="'+x[1]+'"><span>'+x[1]+'</span></a>'}).join('');
 rl.onclick=function(e){var a=e.target.closest('a');if(!a)return;e.preventDefault();var t=$(a.dataset.t);if(t)scrollTo({top:t.getBoundingClientRect().top+scrollY,behavior:'smooth'})};
 function spy(){var cur=-1;RS.forEach(function(x,i){var el=$(x[0]);if(el&&el.getBoundingClientRect().top<innerHeight*.45)cur=i});[].forEach.call(rl.children,function(a,i){a.classList.toggle('on',i==cur)});$('sp').style.transform='scaleX('+Math.min(1,scrollY/Math.max(1,document.documentElement.scrollHeight-innerHeight))+')'}
@@ -683,8 +683,8 @@ PL.forEach(function(u){var i=new Image();i.onload=i.onerror=function(){got++};i.
 if(document.fonts&&document.fonts.ready)document.fonts.ready.then(function(){fr=true});setTimeout(function(){fr=true},2500);
 (function tick(){var el=performance.now()-t0,tg=Math.min(got/PL.length,el/1700)*100;if(!fr)tg=Math.min(tg,96);v+=(tg-v)*.14;if(tg>=100&&v>99.4)v=100;L.style.setProperty('--p',v.toFixed(1));lp.textContent='✦ '+Math.round(v)+'%';if(v<100&&!done)requestAnimationFrame(tick);else setTimeout(fin,400)})();setTimeout(fin,7000);
 })();
-</script><nav id="dots" aria-label="Sections"><a href="#top">Home</a><a href="#about">About</a><a href="#cosmos">Planets</a><a href="#earth">Earth</a><a href="#astro">Sky</a><a href="#iss">ISS</a><a href="#work">Work</a><a href="#books">Books</a><a href="#music">Music</a><a href="#contact">Contact</a></nav><script>{const o=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting)for(const a of document.querySelectorAll('#dots a'))a.toggleAttribute('aria-current',a.hash=='#'+e.target.id)}),{rootMargin:'-45% 0px -50%'});document.querySelectorAll('#top,main section[id]').forEach(s=>o.observe(s))}</script><script type="module" src="earth.js"></script>
-<script type="module" src="credits.js"></script>
+</script><nav id="dots" aria-label="Sections"><a href="#top">Home</a><a href="#about">About</a><a href="#cosmos">Planets</a><a href="#earth">Earth</a><a href="#astro">Sky</a><a href="#iss">ISS</a><a href="#path">Journey</a><a href="#work">Work</a><a href="#books">Books</a><a href="#music">Music</a><a href="#contact">Contact</a></nav><script>{const o=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting)for(const a of document.querySelectorAll('#dots a'))a.toggleAttribute('aria-current',a.hash=='#'+e.target.id)}),{rootMargin:'-45% 0px -50%'});document.querySelectorAll('#top,main section[id]').forEach(s=>o.observe(s))}</script><script type="module" src="earth.js"></script>
+<script type="module" src="motion.js"></script><script type="module" src="credits.js"></script>
 <script type="module" src="solar.js"></script>
 <script type="module" src="game3d.js"></script>
 </body></html>
