@@ -69,13 +69,18 @@ export function addMissions(root, T) {
   })().catch(e => { loading = null; throw e; });
   // single merged, phone-sized HD files (the separate part files are far too heavy for a phone's memory)
   const HD = { 'iss.glb': 'iss-full.glb', 'roman.glb': 'roman-full.glb' };
-  const load = async file => {
-    if (HD[file] && localStorage.getItem('solar-quality') !== 'lite') { try { return await one(HD[file]); } catch (e) { console.error(e); } }
+  const load = async (file, light) => {
+    if (!light && HD[file] && localStorage.getItem('solar-quality') !== 'lite') { try { return await one(HD[file]); } catch (e) { console.error(e); } }
     return one(file);
   };
   const one = async file => {
     const loader = await ready(), path = 'assets/models/' + file, data = await (await saved(path)).arrayBuffer();
-    try { return tidy((await loader.parseAsync(data, '')).scene, file); } catch (e) { errors[path] = e.message || String(e); throw e; }
+    try {
+      const { scene } = await loader.parseAsync(data, '');
+      scene.traverse(o => [].concat(o.material || []).forEach(m => { if (m.metalness > .35) m.metalness = .35; // no surroundings to mirror here, so full metal would show black
+        if (m.transmission) { m.transmission = 0; m.transparent = true; m.opacity = .45; } }));
+      return tidy(scene, file);
+    } catch (e) { errors[path] = e.message || String(e); throw e; }
   };
   function setup() {
     renderer = new T.WebGLRenderer({ antialias: true }); renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
