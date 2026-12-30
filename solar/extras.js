@@ -14,6 +14,8 @@ const ITEMS = [
 // every file the panel needs: name, path, type
 const ASSETS = [
   ...Object.entries(MISSIONS).map(([name, m]) => [name + ' model', 'assets/models/' + m.file, '3D model (GLB)']),
+  ['Apollo Lunar Module model', 'assets/models/apollo-lm.glb', '3D model (GLB)'],
+  ['Perseverance rover model', 'assets/models/perseverance.glb', '3D model (GLB)'],
   ['Apollo 11 photo', 'assets/missions/apollo11.jpg', 'Photograph (JPEG)'],
   ['Chandrayaan-3 photo', 'assets/missions/chandrayaan3.jpg', 'Photograph (JPEG)'],
   ['Perseverance photo', 'assets/missions/perseverance.png', 'Photograph (PNG)'],
@@ -64,9 +66,10 @@ export function addMissions(root, T) {
     decoder = new DRACOLoader(manager).setDecoderPath('draco/').setWorkerLimit(2);
     return new GLTFLoader(manager).setDRACOLoader(decoder).setMeshoptDecoder(MeshoptDecoder);
   })().catch(e => { loading = null; throw e; });
-  const PARTS = {"iss.glb": ["iss-hd-1.glb", "iss-hd-2.glb", "iss-hd-3.glb"], "roman.glb": ["roman-hd-1.glb", "roman-hd-2.glb"]};
+  // single merged, phone-sized HD files (the separate part files are far too heavy for a phone's memory)
+  const HD = { 'iss.glb': 'iss-full.glb', 'roman.glb': 'roman-full.glb' };
   const load = async file => {
-    if (PARTS[file] && localStorage.getItem('solar-quality') !== 'lite') { const g = new T.Group(); for (const n of PARTS[file]) g.add(await one(n)); return g; }
+    if (HD[file] && localStorage.getItem('solar-quality') !== 'lite') { try { return await one(HD[file]); } catch (e) { console.error(e); } }
     return one(file);
   };
   const one = async file => {
