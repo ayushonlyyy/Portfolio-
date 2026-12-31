@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id), root = document.documentElement;
   const rnd = (a, b) => a + Math.random() * (b - a);
   const calm = () => root.classList.contains('lite') || matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const dark = () => root.classList.contains('dk');
+  const dark = () => true; // both themes have a dark sky
 
   const FACTS = [
     'Most meteors come from particles no bigger than a grain of sand.',

@@ -8,7 +8,7 @@
 #age-out li{background:#05070c;color:#e8e4da;border:1px solid #c6a26755;border-radius:16px;padding:12px;text-align:center;font-size:13px}
 #age-out canvas{width:96px;height:72px}
 #age-out b{display:block;font-size:22px;color:#c6a267}
-#catch{display:none}html.dk #catch{display:inline-block}
+
 #fact{position:fixed;z-index:95;left:16px;right:16px;bottom:calc(84px + env(safe-area-inset-bottom,0px));max-width:420px;margin:auto;padding:16px;border-radius:16px;background:#05070cf5;color:#e8e4da;border:1px solid #c6a267}
 #fact[hidden]{display:none}
 #fact p{margin:0 0 10px}
