@@ -27,3 +27,5 @@ html.lite #pm-ind{transition:none}
 :is(.lab-button,#cp,.links a,.tb,#thm,#snd,#earth-zoom,#sk,#vo){min-height:44px}
 .cb{min-width:44px;min-height:44px}
 }
+/* Keep text level */
+.hd,.paper,.ph3{transform:none!important;rotate:none!important}
