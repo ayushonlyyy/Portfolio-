@@ -314,7 +314,7 @@ html.dk body{background:#08090d!important}html.dk .space-lab{background:#10131a;
 @media(max-width:440px){.space-lab{padding:18px 14px;border-radius:17px}.solar-stage{height:290px}.orbit-8{--orbit:96%}.orbit-7{--orbit:82%}.orbit-6{--orbit:68%}.orbit-5{--orbit:55%}.earth-visual{min-height:290px}.earth-info{gap:12px}.earth-buttons .lab-button{flex:1}.cosmos-footnote{flex-direction:column}.hz #w{font-size:18vw!important}}
 @media(prefers-reduced-motion:reduce){.orbit,.planet,.sun-core span{animation:none!important}}
 
-</style><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,400;6..96,500&family=Manrope:wght@400;600&display=swap"><link rel="stylesheet" href="cosmic.css"><link rel="stylesheet" href="premium.css">
+</style><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,400;6..96,500&family=Manrope:wght@400;600&display=swap"><link rel="stylesheet" href="cosmic.css"><link rel="stylesheet" href="premium.css"><link rel="stylesheet" href="space.css">
 </head><body>
 
 
@@ -374,6 +374,11 @@ html.dk body{background:#08090d!important}html.dk .space-lab{background:#10131a;
   
   <p class="cosmos-footnote">A playful visual model, not a scale-accurate astronomical simulator. <span>LOOK UP OFTEN ↗</span></p>
 </section>
+<section id="agespace" aria-labelledby="age-h"><div class="wrap"><div class="card2">
+<div class="hd">how old are you out there?</div><h2 class="ct" id="age-h">Your age in space</h2>
+<p>Nothing you type is saved or sent.</p>
+<form id="age-form" novalidate><label>Birth date<input type="date" id="dob"></label><label>or age in years<input type="number" id="yrs" min="0" max="130" step="any" inputmode="decimal"></label><button>Calculate</button><button type="button" id="catch">☄ Catch a meteor</button></form>
+<div id="age-msg" role="status"></div><ul id="age-out"></ul></div></div></section>
 <section id="earth"><article class="space-lab earth-lab rv" aria-labelledby="earth-title">
     <div class="lab-top"><div><span class="lab-kicker">Earth</span><h3 id="earth-title">A little perspective.</h3><p>Spin the planet. Follow the grid. The familiar looks different from out here.</p></div><span class="live-mark"><i></i> INTERACTIVE GLOBE</span></div>
     <div class="earth-layout"><div class="earth-visual"><canvas id="earth-canvas" width="720" height="720" role="img" aria-label="Interactive illustrated globe of Earth. Drag to rotate."></canvas><div class="earth-halo"></div><span class="earth-orbit-label label-one">71% OCEAN</span><span class="earth-orbit-label label-two">23.5° AXIAL TILT</span><span class="earth-crosshair">+</span></div><div class="earth-info"><div class="earth-coord"><span>ROTATION / LONGITUDE</span><b id="earth-longitude">000.0°</b></div><div class="earth-coord"><span>LATITUDE / VIEW CENTRE</span><b id="earth-latitude">000.0°</b></div><div class="earth-note"><span class="note-star">✳</span><p>One planet. No borders visible from this distance. Just a shared atmosphere, a thin blue line, and everything we know.</p></div><div class="earth-buttons"><button class="lab-button" id="earth-spin" type="button">Ⅱ Pause rotation</button><button class="lab-button secondary" id="earth-reset" type="button">↺ Reset view</button></div><label class="zoom-control" for="earth-zoom">ZOOM <input id="earth-zoom" type="range" min="0.8" max="1.35" step="0.01" value="1"></label><small class="drag-hint">DRAG TO ROTATE · CTRL + SCROLL, PINCH OR SLIDER TO ZOOM</small></div></div>
@@ -688,4 +693,7 @@ if(document.fonts&&document.fonts.ready)document.fonts.ready.then(function(){fr=
 <script type="module" src="solar.js"></script>
 <script type="module" src="game3d.js"></script>
 <script defer src="premium.js"></script>
+<script defer src="space.js"></script>
+<script defer src="gravity.js"></script>
+<canvas id="meteor" aria-hidden="true"></canvas><div id="fact" hidden role="status"><p id="fact-text"></p><button type="button" id="fact-close">Close</button></div>
 </body></html>
